@@ -28,6 +28,10 @@ Where things are in the code: [PROJECT_MAP.md](PROJECT_MAP.md). How sign-in work
 ## Contact
 Questions, or want to try the app without your own API access and hosting? Write on Telegram: [@bluntcell](https://t.me/bluntcell). Temporary test access by invitation is possible and can be withdrawn at any time.
 
+## Credits
+- **BlessedUglyGod**: idea, direction, design decisions, testing.
+- **Claude**, the AI assistant by Anthropic: the code, tests and documentation since version 0.5.0.
+
 ## License
 [MIT](LICENSE): use it as you like, but keep the copyright notice with the author's name. The Rubik fonts are under the [OFL](assets/rubik/OFL.txt), libraries are listed in [docs/THIRD_PARTY.txt](docs/THIRD_PARTY.txt).
 
@@ -39,3 +43,5 @@ GhoulCloud это неофициальный музыкальный плеер �
 **Здесь только исходный код.** Сам по себе он не заработает: нужны свои ключи SoundCloud API (их дают только с подпиской Artist Pro) и свой хостинг для сервера входа. Ключей, токенов и адреса сервера здесь нет.
 
 Есть вопросы или хочешь попробовать без своего API и хостинга? Пиши в Telegram: [@bluntcell](https://t.me/bluntcell). Могу дать временный доступ по приглашению.
+
+Идея, решения и проверка: BlessedUglyGod. Код, тесты и документация начиная с версии 0.5.0: Claude, ИИ-ассистент компании Anthropic.
