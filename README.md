@@ -1,0 +1,41 @@
+# GhoulCloud
+
+An unofficial Windows music player that uses the SoundCloud API. Written in Rust with egui, no WebView.
+
+> **Source code only.** There is no ready program here, and it does not work out of the box. It needs your own SoundCloud API credentials and your own hosting. No keys, tokens or server address are included.
+
+## Disclaimer
+- Not an official SoundCloud app. Not made, endorsed or supported by SoundCloud. SoundCloud is a trademark of its owner.
+- Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
+- It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
+
+## What it does
+Plays SoundCloud likes, playlists and search results, and music files from the PC. Queue, media keys, own colors, Discord status, sign-in by invitation. English and Russian. Not a full SoundCloud client: no uploads, comments or offline listening.
+
+## What you need
+1. **SoundCloud API credentials.** SoundCloud gives them only with an [Artist Pro subscription](https://developers.soundcloud.com/docs/api/register-app.html).
+2. **Hosting for the sign-in server** in `server/`. It keeps the client secret out of the program. Written for Cloudflare Workers, the free plan is enough for a few people. Steps, in Russian: [docs/SERVER_SETUP_RU.md](docs/SERVER_SETUP_RU.md).
+3. **Windows and Rust** to build:
+
+```
+cargo build --release --locked
+```
+
+Copy `service.example.json` to `service.json` next to the EXE and put your server's address in it. For the Discord status, set `GHOULCLOUD_DISCORD_APP` to your own Discord application ID before building.
+
+Where things are in the code: [PROJECT_MAP.md](PROJECT_MAP.md). How sign-in works: [docs/AUTH_ARCHITECTURE.md](docs/AUTH_ARCHITECTURE.md).
+
+## Contact
+Questions, or want to try the app without your own API access and hosting? Write on Telegram: [@bluntcell](https://t.me/bluntcell). Temporary test access by invitation is possible and can be withdrawn at any time.
+
+## License
+No license has been chosen for this code yet, so the usual copyright applies. The Rubik fonts are under the [OFL](assets/rubik/OFL.txt), libraries are listed in [docs/THIRD_PARTY.txt](docs/THIRD_PARTY.txt).
+
+---
+
+## По-русски
+GhoulCloud это неофициальный музыкальный плеер для Windows на Rust, который работает через API SoundCloud. К компании SoundCloud он отношения не имеет.
+
+**Здесь только исходный код.** Сам по себе он не заработает: нужны свои ключи SoundCloud API (их дают только с подпиской Artist Pro) и свой хостинг для сервера входа. Ключей, токенов и адреса сервера здесь нет.
+
+Есть вопросы или хочешь попробовать без своего API и хостинга? Пиши в Telegram: [@bluntcell](https://t.me/bluntcell). Могу дать временный доступ по приглашению.

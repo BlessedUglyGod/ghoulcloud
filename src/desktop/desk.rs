@@ -1,0 +1,805 @@
+//! Composition of the window: search on top, menu and playlists on the left, player strip below.
+//! A wide window also shows the current cover and what is next. Nothing is stretched to fill space.
+use super::*;
+use egui::{pos2, vec2, Align2};
+use ghoulcloud::Nav;
+const KEYS: [egui::Key; 5] = [
+    egui::Key::Num1,
+    egui::Key::Num2,
+    egui::Key::Num3,
+    egui::Key::Num4,
+    egui::Key::Num5,
+];
+const FIELDS: [&str; 11] = [
+    "invite-label",
+    "invite-edit",
+    "invite",
+    "desk-query",
+    "likes-filter",
+    "lib-filter",
+    "new-playlist",
+    "rename",
+    "client-id",
+    "client-secret",
+    "discord-link",
+];
+/// Every measure of the layout in one place, for the window and for the UI check.
+#[derive(Clone, Copy)]
+pub(super) struct Plan {
+    pub board: Rect,
+    pub search: Rect,
+    pub queue: Rect,
+    pub menu: Rect,
+    pub step: f32,
+    pub lists: Rect,
+    pub content: Rect,
+    pub side: Option<Rect>,
+    pub player: Rect,
+}
+impl Plan {
+    pub(super) fn new(view: Rect, deck_in_use: bool) -> Self {
+        let pad = if view.width() < 1000. { 9. } else { 16. };
+        let size = vec2(
+            (view.width() - pad * 2.).clamp(560., 1900.),
+            (view.height() - pad * 2.).clamp(420., 1200.),
+        );
+        let board = Rect::from_center_size(view.center(), size);
+        let narrow = size.x < 1000.;
+        let rail = if narrow { 190. } else { 222. };
+        let top = board.top() + if narrow { 72. } else { 78. };
+        let player = Rect::from_min_max(
+            pos2(board.left() + 14., board.bottom() - 98.),
+            pos2(board.right() - 14., board.bottom() - 14.),
+        );
+        let bottom = player.top() - 12.;
+        let left = board.left() + 16.;
+        let step = if narrow { 42. } else { 46. };
+        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * 5. + 14.));
+        let lists = Rect::from_min_max(pos2(left, menu.bottom() + 10.), pos2(left + rail, bottom));
+        let wide = size.x >= 1180. && deck_in_use;
+        let side_w = (size.x * 0.21).clamp(258., 350.);
+        let side = wide.then(|| {
+            Rect::from_min_max(
+                pos2(board.right() - 16. - side_w, top),
+                pos2(board.right() - 16., bottom),
+            )
+        });
+        let content = Rect::from_min_max(
+            pos2(menu.right() + 14., top),
+            pos2(side.map_or(board.right() - 16., |s| s.left() - 14.), bottom),
+        );
+        let cy = board.top() + if narrow { 37. } else { 40. };
+        let queue = Rect::from_center_size(pos2(board.right() - 16. - 74., cy), vec2(148., 40.));
+        let search = Rect::from_min_max(
+            pos2(content.left() + 46., cy - 21.),
+            pos2(
+                (content.left() + 46. + 640.).min(queue.left() - 14.),
+                cy + 21.,
+            ),
+        );
+        Self {
+            board,
+            search,
+            queue,
+            menu,
+            step,
+            lists,
+            content,
+            side,
+            player,
+        }
+    }
+    fn slot(&self, i: f32) -> Rect {
+        Rect::from_min_size(
+            self.menu.min + vec2(7., 7. + self.step * i),
+            vec2(self.menu.width() - 14., self.step - 3.),
+        )
+    }
+}
+fn nav(lang: Language, n: Nav) -> (Page, &'static str, Icon) {
+    match n {
+        Nav::Home => (Page::Home, tr(lang, "Home", "Главная"), Icon::Home),
+        Nav::Favorites => (Page::Likes, tr(lang, "Favorites", "Избранное"), Icon::Heart),
+        Nav::Library => (
+            Page::Library,
+            tr(lang, "Library", "Фонотека"),
+            Icon::Library,
+        ),
+        Nav::Account => (
+            Page::CloudLibrary,
+            tr(lang, "Account", "Аккаунт"),
+            Icon::User,
+        ),
+        Nav::Settings => (
+            Page::Settings,
+            tr(lang, "Settings", "Настройки"),
+            Icon::Gear,
+        ),
+    }
+}
+impl App {
+    pub(super) fn jump(&mut self, page: Page) {
+        if self.page == page {
+            return;
+        }
+        self.pending_playlist_delete = None;
+        self.playlist_rename = None;
+        self.leaving = None;
+        self.page = page;
+    }
+    pub(super) fn queue_toggle(&mut self) {
+        if self.page == Page::Queue {
+            self.jump(self.last_page.clone());
+        } else {
+            self.last_page = self.page.clone();
+            self.jump(Page::Queue);
+        }
+    }
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K)) {
+            self.search_focus = true;
+            return;
+        }
+        if ctx.memory(|m| {
+            m.focused()
+                .is_some_and(|id| FIELDS.iter().any(|v| id == egui::Id::new(*v)))
+        }) {
+            return;
+        }
+        if self.menu_edit
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.menu_edit = false;
+            self.menu_drag = None;
+            return;
+        }
+        for (i, k) in KEYS.into_iter().enumerate() {
+            if motion::take_shortcut(ctx, k) {
+                let n = self.state.menu()[i];
+                self.jump(nav(self.state.lang, n).0);
+            }
+        }
+        if motion::take_shortcut(ctx, egui::Key::Q)
+            || self.page == Page::Queue
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.queue_toggle();
+        }
+        let ctrl = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, k));
+        if ctrl(egui::Key::ArrowRight) {
+            self.next();
+        } else if ctrl(egui::Key::ArrowLeft) {
+            self.previous();
+        }
+    }
+    fn style(&mut self, ctx: &egui::Context, p: Palette) {
+        if self.styled == Some(p) && (ctx.style().animation_time == 0.) == self.state.reduced_motion
+        {
+            return;
+        }
+        self.styled = Some(p);
+        let mut s = (*ctx.style()).clone();
+        s.visuals = egui::Visuals::dark();
+        s.visuals.panel_fill = p.bg;
+        s.visuals.window_fill = mix(p.sidebar, p.card, 0.5);
+        s.visuals.window_stroke = Stroke::new(1_f32, alpha(p.rim, 190));
+        s.visuals.menu_corner_radius = 14.into();
+        for w in [
+            &mut s.visuals.widgets.inactive,
+            &mut s.visuals.widgets.hovered,
+            &mut s.visuals.widgets.active,
+            &mut s.visuals.widgets.open,
+        ] {
+            w.corner_radius = 13.into();
+        }
+        s.visuals.extreme_bg_color = p.sidebar;
+        s.visuals.override_text_color = Some(p.text);
+        s.visuals.faint_bg_color = p.card;
+        s.visuals.widgets.inactive.bg_fill = p.card;
+        s.visuals.widgets.inactive.weak_bg_fill = mix(p.card, p.rim, 0.22);
+        s.visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, mix(p.card, p.rim, 0.61));
+        s.visuals.widgets.hovered.bg_fill = p.deep;
+        s.visuals.widgets.active.bg_fill = p.rim;
+        s.visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, p.text);
+        s.visuals.selection.bg_fill = p.rim;
+        s.visuals.selection.stroke = Stroke::new(1_f32, p.text);
+        s.spacing.item_spacing = vec2(8., 8.);
+        s.spacing.menu_margin = 8.into();
+        s.spacing.scroll.bar_width = 6.;
+        s.spacing.interact_size.y = 30.;
+        s.interaction.tooltip_delay = 0.6;
+        s.animation_time = if self.state.reduced_motion { 0. } else { 0.12 };
+        ctx.set_style(s);
+    }
+    pub(super) fn desk(&mut self, ctx: &egui::Context) {
+        self.shortcuts(ctx);
+        let (now, seen, focused) =
+            ctx.input(|i| (i.time, i.viewport().minimized != Some(true), i.focused));
+        let p = self.palette(now);
+        if self.state.paint.moves() && seen {
+            // Slow color needs few frames: fewer still when nobody works in this window.
+            let calm = self.state.reduced_motion || !focused;
+            ctx.request_repaint_after(Duration::from_millis(if calm { 250 } else { 66 }));
+        }
+        self.style(ctx, p);
+        egui::CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let view = ui.max_rect();
+                let plan = Plan::new(view, self.deck.track.is_some());
+                let transform = motion::begin(ui, plan.board, self.state.reduced_motion);
+                let back = transform.inverse().mul_rect(view);
+                let mut backdrop = ui.painter().clone();
+                backdrop.set_clip_rect(back);
+                wallpaper(&backdrop, back, p);
+                surface(ui.painter(), plan.board, p, Surface::Board);
+                let doodles = ui.painter().add(egui::Shape::Noop);
+                self.masthead(ui, &plan, p);
+                self.menu(ui, &plan, p);
+                if self.menu_edit {
+                    self.menu_editor(ui, plan.lists, p);
+                } else {
+                    self.playlists(ui, plan.lists, p);
+                }
+                zone(
+                    ui,
+                    plan.content,
+                    ("content", format!("{:?}", self.page)),
+                    |ui| {
+                        let scroll = egui::ScrollArea::vertical()
+                            .id_salt(("body", format!("{:?}", self.page)))
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                self.render_page(ui, p);
+                                ui.add_space(4.);
+                            });
+                        if scroll.content_size.y > scroll.inner_rect.height() {
+                            motion::block(
+                                ui.painter(),
+                                Rect::from_min_max(
+                                    pos2(plan.content.right() - 12., plan.content.top()),
+                                    plan.content.max,
+                                ),
+                            );
+                        }
+                    },
+                );
+                if let Some(r) = plan.side {
+                    self.side(ui, r, p);
+                }
+                self.playbar(ui, plan.player, p);
+                self.message(ui, &plan, p);
+                self.ask_discord(ui, &plan, p);
+                // Two quiet prints next to the name, as on the original desk.
+                let y = plan.queue.center().y;
+                let marks = [
+                    (pos2(plan.content.left() + 2., y + 5.), 18., 0.13),
+                    (pos2(plan.content.left() + 25., y - 7.), 32., 0.10),
+                ];
+                motion::finish(
+                    ui,
+                    plan.board,
+                    p,
+                    doodles,
+                    self.state.reduced_motion,
+                    &marks,
+                );
+            });
+    }
+    fn masthead(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
+        let lang = self.state.lang;
+        header_text(
+            ui.painter(),
+            Rect::from_min_max(
+                pos2(plan.menu.left() + 8., plan.search.top() - 2.),
+                pos2(plan.menu.right() + 2., plan.search.bottom() + 2.),
+            ),
+            "GhoulCloud",
+            29.,
+            700,
+            p.text,
+            Align2::LEFT_CENTER,
+        );
+        // Search is a field, not a page to go to first: type anywhere, results open below.
+        zone(ui, plan.search, "masthead-search", |ui| {
+            let resp = field_with(
+                ui,
+                "desk-query",
+                &mut self.query,
+                tr(lang, "Search tracks and artists", "Найти трек или артиста"),
+                p,
+                plan.search.width(),
+                false,
+                Some((Icon::Search, "Ctrl K")),
+            );
+            if self.search_focus {
+                resp.request_focus();
+                self.search_focus = false;
+            }
+            if resp.changed() {
+                if !self.query.trim().is_empty() {
+                    if self.page != Page::Search {
+                        self.last_page = self.page.clone();
+                        self.jump(Page::Search);
+                    }
+                    self.query_at = Some(ui.input(|i| i.time));
+                } else {
+                    self.query_at = None;
+                    if self.page == Page::Search {
+                        self.jump(match self.last_page.clone() {
+                            Page::Queue | Page::Search => Page::Home,
+                            page => page,
+                        });
+                    }
+                }
+            }
+            if resp.lost_focus()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                && !self.query.trim().is_empty()
+            {
+                self.jump(Page::Search);
+                self.search_cloud();
+            }
+        });
+        let q = plan.queue;
+        let count = self.state.queue.len();
+        let qstr = if count > 0 {
+            format!("{}  {count}", tr(lang, "Queue", "Очередь"))
+        } else {
+            tr(lang, "Queue", "Очередь").into()
+        };
+        motion::block(ui.painter(), q);
+        let qr = interact(ui, q, "queue-toggle", &qstr);
+        let feedback = motion::alive(&qr, true, Some(egui::Key::Q));
+        let on = self.page == Page::Queue;
+        feedback.paint(ui.painter(), q, || {
+            pill_face(ui.painter(), q, 20., p, on, feedback.light);
+            if qr.has_focus() {
+                focus_ring(ui.painter(), q, p);
+            }
+            let ink = if on { p.on } else { p.text };
+            icon(
+                ui.painter(),
+                Rect::from_center_size(pos2(q.left() + 21., q.center().y), Vec2::splat(18.)),
+                Icon::List,
+                ink,
+            );
+            fit(
+                ui.painter(),
+                Rect::from_min_max(q.min + vec2(37., 0.), pos2(q.right() - 32., q.bottom())),
+                &qstr,
+                14.5,
+                600,
+                ink,
+                Align2::LEFT_CENTER,
+            );
+            key(
+                ui.painter(),
+                Rect::from_center_size(pos2(q.right() - 19., q.center().y), vec2(21., 21.)),
+                p,
+                "Q",
+                on,
+            );
+        });
+        if feedback.clicked {
+            self.queue_toggle();
+        }
+    }
+    fn menu(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
+        let lang = self.state.lang;
+        surface(ui.painter(), plan.menu, p, Surface::Card);
+        let mut place = None;
+        let mut edit = false;
+        zone(ui, plan.menu, "nav", |ui| {
+            let order = self.state.menu();
+            for (i, n) in order.iter().enumerate() {
+                let (page, name, ico) = nav(lang, *n);
+                let mut r = plan.slot(i as f32);
+                if self.menu_edit {
+                    let resp = ui
+                        .interact(r, egui::Id::new(("menu", *n)), Sense::click_and_drag())
+                        .on_hover_cursor(egui::CursorIcon::Grab);
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            format!(
+                                "{name}, {} {}. {}",
+                                tr(lang, "position", "место"),
+                                i + 1,
+                                tr(lang, "Arrows move it", "Стрелки двигают")
+                            ),
+                        )
+                    });
+                    if let Some(pt) = resp.interact_pointer_pos() {
+                        if resp.drag_started() {
+                            self.menu_drag = Some((*n, pt.y - r.top()));
+                        }
+                        if let Some((_, grab)) = self.menu_drag.filter(|(d, _)| d == n) {
+                            let y = (pt.y - grab - plan.menu.top() - 7.) / plan.step;
+                            let y = y.clamp(0., order.len() as f32 - 1.);
+                            r = plan.slot(y);
+                            place = Some((i, y.round() as usize));
+                        }
+                    }
+                    if resp.drag_stopped() {
+                        self.menu_drag = None;
+                        self.save();
+                    }
+                    if resp.has_focus() {
+                        ui.memory_mut(|m| {
+                            m.set_focus_lock_filter(
+                                resp.id,
+                                egui::EventFilter {
+                                    vertical_arrows: true,
+                                    ..Default::default()
+                                },
+                            )
+                        });
+                        let (up, down) = ui.input(|i| {
+                            (
+                                i.key_pressed(egui::Key::ArrowUp),
+                                i.key_pressed(egui::Key::ArrowDown),
+                            )
+                        });
+                        if up && i > 0 {
+                            place = Some((i, i - 1));
+                        } else if down && i + 1 < order.len() {
+                            place = Some((i, i + 1));
+                        }
+                    }
+                    let held = self.menu_drag.is_some_and(|(d, _)| d == *n);
+                    if held {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    }
+                    grip_item(ui, r, name, ico, p, held, resp.hovered(), resp.has_focus());
+                } else {
+                    let selected = self.page == page;
+                    let resp = rail_item(ui, r, *n, i, name, ico, p, selected);
+                    if resp.0 {
+                        self.jump(page);
+                    }
+                    resp.1.context_menu(|ui| {
+                        if ui.button(tr(lang, "Edit menu", "Изменить меню")).clicked() {
+                            edit = true;
+                            ui.close_menu();
+                        }
+                    });
+                }
+            }
+        });
+        if edit {
+            self.menu_edit = true;
+        }
+        if let Some((from, to)) = place {
+            if self.state.move_menu(from, to) && self.menu_drag.is_none() {
+                self.save();
+            }
+        }
+    }
+    fn menu_editor(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
+        let l = self.state.lang;
+        surface(ui.painter(), r, p, Surface::Card);
+        zone(ui, r.shrink(14.), "menu-editor", |ui| {
+            label(ui, tr(l, "Edit menu", "Правка меню"), 18., p.text);
+            label(
+                ui,
+                tr(
+                    l,
+                    "Drag the entries into your order.",
+                    "Перетащи пункты в удобном порядке.",
+                ),
+                13.,
+                p.soft,
+            );
+            if button(ui, tr(l, "Done", "Готово"), p, true).clicked() {
+                self.menu_edit = false;
+                self.menu_drag = None;
+            }
+            if !self.state.nav.is_empty()
+                && button(ui, tr(l, "Default order", "Вернуть как было"), p, false).clicked()
+            {
+                self.state.nav.clear();
+                self.save();
+            }
+        });
+    }
+    fn playlists(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
+        let l = self.state.lang;
+        surface(ui.painter(), r, p, Surface::Card);
+        let head = Rect::from_min_size(r.min + vec2(15., 6.), vec2(r.width() - 55., 34.));
+        fit(
+            ui.painter(),
+            head,
+            tr(l, "Playlists", "Плейлисты"),
+            14.,
+            600,
+            p.soft,
+            Align2::LEFT_CENTER,
+        );
+        let plus = Rect::from_center_size(pos2(r.right() - 24., r.top() + 23.), Vec2::splat(32.));
+        if icon_button(
+            ui,
+            plus,
+            "playlist-new",
+            if self.naming { Icon::Close } else { Icon::Plus },
+            tr(l, "New playlist", "Новый плейлист"),
+            p,
+            false,
+        )
+        .clicked()
+        {
+            self.naming = !self.naming;
+            self.new_playlist.clear();
+            if self.naming {
+                ui.memory_mut(|m| m.request_focus(egui::Id::new("new-playlist")));
+            }
+        }
+        let body = Rect::from_min_max(r.min + vec2(8., 42.), r.max - vec2(5., 7.));
+        zone(ui, body, "playlist-list", |ui| {
+            ui.spacing_mut().item_spacing.y = 3.;
+            if self.naming {
+                let w = ui.available_width() - 6.;
+                let resp = field(
+                    ui,
+                    "new-playlist",
+                    &mut self.new_playlist,
+                    tr(l, "Name, then Enter", "Название и Enter"),
+                    p,
+                    w,
+                    false,
+                );
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    if let Some(i) = self.state.create_playlist(&self.new_playlist) {
+                        self.new_playlist.clear();
+                        self.naming = false;
+                        self.jump(Page::Playlist(i));
+                        self.save();
+                    } else {
+                        self.say(
+                            "Give the playlist a new, unused name.",
+                            "Дай плейлисту новое название, такое уже есть или оно пустое.",
+                        );
+                        resp.request_focus();
+                    }
+                }
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("playlists")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let mut go = None;
+                    for (i, pl) in self.state.playlists.iter().enumerate() {
+                        let page = Page::Playlist(i);
+                        if list_item(ui, ("own", i), &pl.name, None, p, self.page == page) {
+                            go = Some(page);
+                        }
+                    }
+                    if let Some(d) = &self.account_data {
+                        for (i, pl) in d.playlists.iter().enumerate() {
+                            let page = Page::CloudPlaylist(i);
+                            let on = self.page == page;
+                            if list_item(ui, ("cloud", i), pl.title(), Some("SC"), p, on) {
+                                go = Some(page);
+                            }
+                        }
+                        if d.next_playlists.is_some() && !self.busy.account {
+                            // The end of the list came into view: bring the next page.
+                            let (end, _) = ui.allocate_exact_size(vec2(1., 8.), Sense::hover());
+                            if ui.is_rect_visible(end) {
+                                self.more_account_playlists();
+                            }
+                        }
+                    }
+                    if let Some(page) = go {
+                        self.jump(page);
+                    }
+                    let none = self.state.playlists.is_empty()
+                        && self
+                            .account_data
+                            .as_ref()
+                            .is_none_or(|d| d.playlists.is_empty());
+                    if none && !self.naming {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(6.);
+                            label(
+                                ui,
+                                tr(l, "Press + to make one.", "Нажми +, чтобы создать."),
+                                13.,
+                                p.soft,
+                            );
+                        });
+                    }
+                });
+        });
+    }
+    /// The current cover and what comes next. Only in a window that is wide enough.
+    fn side(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
+        let l = self.state.lang;
+        surface(ui.painter(), r, p, Surface::Card);
+        let inner = r.shrink(16.);
+        let cover = inner.width().min(r.height() * 0.46);
+        let art = Rect::from_center_size(
+            pos2(inner.center().x, inner.top() + cover * 0.5),
+            Vec2::splat(cover),
+        );
+        let Some(track) = self.deck.track.clone() else {
+            return;
+        };
+        zone(ui, art, "side-art", |ui| {
+            self.track_art(ui, art.size(), p, 0, &track)
+        });
+        let y = art.bottom() + 12.;
+        let line = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), 26.));
+        let (title, by) = (track.title.as_str(), self.artist(&track));
+        fit(
+            ui.painter(),
+            line,
+            title,
+            19.,
+            700,
+            p.text,
+            Align2::LEFT_CENTER,
+        );
+        fit(
+            ui.painter(),
+            line.translate(vec2(0., 24.)),
+            by,
+            14.,
+            500,
+            p.soft,
+            Align2::LEFT_CENTER,
+        );
+        let list = Rect::from_min_max(pos2(inner.left(), y + 62.), inner.max);
+        if list.height() < 70. {
+            return;
+        }
+        let room = ((list.height() - 24.) / 40.) as usize;
+        let next = self.state.planned(&self.flow, room);
+        if next.is_empty() {
+            return;
+        }
+        fit(
+            ui.painter(),
+            Rect::from_min_size(list.min, vec2(list.width(), 20.)),
+            tr(l, "Next", "Дальше"),
+            13.,
+            600,
+            p.soft,
+            Align2::LEFT_CENTER,
+        );
+        let mut go = None;
+        for (i, t) in next.iter().enumerate() {
+            let row = Rect::from_min_size(
+                list.min + vec2(0., 24. + i as f32 * 40.),
+                vec2(list.width(), 38.),
+            );
+            let resp = interact(ui, row, ("ahead", i), &t.title);
+            let feedback = motion::alive(&resp, true, None);
+            if feedback.light > 0.001 {
+                ui.painter().rect_filled(
+                    row.expand2(vec2(5., 0.)),
+                    10,
+                    alpha(p.soft, (feedback.light * 28.) as u8),
+                );
+            }
+            if resp.has_focus() {
+                focus_ring(ui.painter(), row, p);
+            }
+            if feedback.clicked {
+                go = Some(t.clone());
+            }
+            let small =
+                Rect::from_center_size(pos2(row.left() + 16., row.center().y), Vec2::splat(32.));
+            zone(ui, small, ("side-next", i), |ui| {
+                self.track_art(ui, small.size(), p, i, t)
+            });
+            let text = Rect::from_min_max(
+                pos2(small.right() + 10., row.top() + 1.),
+                pos2(row.right(), row.top() + 20.),
+            );
+            fit(
+                ui.painter(),
+                text,
+                &t.title,
+                13.5,
+                600,
+                p.text,
+                Align2::LEFT_CENTER,
+            );
+            fit(
+                ui.painter(),
+                text.translate(vec2(0., 17.)),
+                self.artist(t),
+                12.,
+                500,
+                p.soft,
+                Align2::LEFT_CENTER,
+            );
+        }
+        if let Some(t) = go {
+            self.play_ahead(t);
+        }
+    }
+    /// Asked once, while music plays and Discord is open. One press, nothing to type.
+    fn ask_discord(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
+        let d = &self.state.discord;
+        if d.asked || d.enabled || !self.deck.playing || !self.toast.0.is_empty() {
+            return;
+        }
+        if !*self.discord_here.get_or_insert_with(discord::here) {
+            return;
+        }
+        let l = self.state.lang;
+        let size = vec2(plan.content.width().min(560.), 92.);
+        let r = Rect::from_center_size(
+            pos2(
+                plan.content.center().x,
+                plan.player.top() - 14. - size.y * 0.5,
+            ),
+            size,
+        );
+        // Whatever lies under the question must not take its clicks.
+        ui.interact(r, ui.id().with("discord-ask"), Sense::click());
+        ui.painter().rect_filled(r, 18, mix(p.sidebar, p.card, 0.6));
+        surface(ui.painter(), r, p, Surface::Slab);
+        let mut answer = None;
+        zone(ui, r.shrink2(vec2(18., 12.)), "discord-ask", |ui| {
+            label(
+                ui,
+                tr(
+                    l,
+                    "Show friends on Discord what you listen to?",
+                    "Показывать друзьям в Discord, что ты слушаешь?",
+                ),
+                15.5,
+                p.text,
+            );
+            ui.horizontal(|ui| {
+                if button(ui, tr(l, "Show", "Показывать"), p, true).clicked() {
+                    answer = Some(true);
+                }
+                if button(ui, tr(l, "No, thanks", "Не надо"), p, false).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(yes) = answer {
+            self.state.discord.asked = true;
+            self.state.discord.enabled = yes;
+            self.discord
+                .set(self.discord_prefs(), l == Language::Russian);
+            self.save();
+        }
+    }
+    /// A short message above the player. It never moves or shrinks a control.
+    fn message(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
+        if self.toast.0.is_empty() {
+            return;
+        }
+        let max = plan.content.width() - 40.;
+        let g = ui
+            .painter()
+            .layout(self.toast.0.clone(), font(14., 600), p.text, max - 36.);
+        let size = g.size() + vec2(36., 20.);
+        let r = Rect::from_center_size(
+            pos2(
+                plan.content.center().x,
+                plan.player.top() - 14. - size.y * 0.5,
+            ),
+            size,
+        );
+        ui.painter().rect_filled(r, 16, mix(p.sidebar, p.card, 0.6));
+        surface(ui.painter(), r, p, Surface::Slab);
+        ui.painter().galley(r.min + vec2(18., 10.), g, p.text);
+        let resp = ui.interact(r, ui.id().with("toast"), Sense::click());
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, self.toast.0.as_str())
+        });
+        if resp.clicked() {
+            self.toast.1 = 0.;
+            ui.ctx().request_repaint();
+        }
+    }
+}

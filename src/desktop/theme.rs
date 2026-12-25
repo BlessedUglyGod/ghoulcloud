@@ -1,0 +1,256 @@
+use super::*;
+fn rgb(n: u32) -> C {
+    C::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
+}
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Palette {
+    pub(super) bg: C,
+    pub(super) sidebar: C,
+    pub(super) card: C,
+    pub(super) deep: C,
+    pub(super) rim: C,
+    pub(super) text: C,
+    pub(super) soft: C,
+    pub(super) accent: C,
+    pub(super) hot: C,
+    pub(super) on: C,
+    pub(super) glow: C,
+    /// Direction of the light on bright buttons: down, or along them for two colors.
+    pub(super) tilt: f32,
+}
+pub(super) fn custom(paint: &ghoulcloud::paint::Paint, seconds: f64, calm: bool) -> Palette {
+    let [bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow] = paint
+        .glass(seconds, calm)
+        .map(|[r, g, b]| C::from_rgb(r, g, b));
+    let one = !paint.two && paint.motion == ghoulcloud::paint::Motion::Still;
+    Palette {
+        bg,
+        sidebar,
+        card,
+        deep,
+        rim,
+        text,
+        soft,
+        accent,
+        hot,
+        on,
+        glow,
+        tilt: if one { 90. } else { 14. },
+    }
+}
+pub(super) fn palette(theme: Theme) -> Palette {
+    let v = match theme {
+        Theme::Pink => [
+            0x09050D, 0x160D18, 0x241925, 0x491530, 0x984969, 0xFFF1F8, 0xD9AFC9, 0xFFA8D0,
+            0xF85A9D, 0x31051D, 0xF63D86,
+        ],
+        Theme::Blue => [
+            0x030910, 0x08141C, 0x162937, 0x153C53, 0x417C9B, 0xEBF8FF, 0xA5CDD8, 0x95EFFF,
+            0x3EC7E6, 0x061D24, 0x25B5E4,
+        ],
+        Theme::Amber => [
+            0x100B08, 0x1D1510, 0x2B2018, 0x51351D, 0x986942, 0xFFF0DA, 0xD5B99D, 0xFFCC85,
+            0xE6A34C, 0x321A0B, 0xE79348,
+        ],
+    };
+    Palette {
+        bg: rgb(v[0]),
+        sidebar: rgb(v[1]),
+        card: rgb(v[2]),
+        deep: rgb(v[3]),
+        rim: rgb(v[4]),
+        text: rgb(v[5]),
+        soft: rgb(v[6]),
+        accent: rgb(v[7]),
+        hot: rgb(v[8]),
+        on: rgb(v[9]),
+        glow: rgb(v[10]),
+        tilt: 90.,
+    }
+}
+pub(super) fn tr(lang: Language, en: &'static str, ru: &'static str) -> &'static str {
+    if lang == Language::Russian {
+        ru
+    } else {
+        en
+    }
+}
+/// Messages from the workers are short English phrases. Say the known ones in Russian.
+pub(super) fn words(lang: Language, s: &str) -> String {
+    if lang != Language::Russian {
+        return s.to_owned();
+    }
+    const KNOWN: [(&str, &str); 42] = [
+        (
+            "The file was moved or deleted",
+            "файл переместили или удалили",
+        ),
+        ("Unrecognized audio file", "это не похоже на звуковой файл"),
+        ("No sound in this file", "в файле нет звука"),
+        ("No playable sound in this file", "в файле нет звука"),
+        (
+            "Unsupported audio codec",
+            "этот формат звука не поддерживается",
+        ),
+        (
+            "This file cannot be rewound.",
+            "Этот файл нельзя перемотать.",
+        ),
+        ("Audio output unavailable", "Нет устройства для звука"),
+        ("SoundCloud asks to wait", "SoundCloud просит подождать"),
+        (
+            "SoundCloud sign-in expired",
+            "Вход в SoundCloud истёк, войди заново",
+        ),
+        ("Could not reach SoundCloud", "Нет связи с SoundCloud"),
+        ("App authorization", "SoundCloud не принял ключ"),
+        ("SoundCloud API", "Ответ SoundCloud"),
+        ("Token refresh", "Обновление входа"),
+        (
+            "Token expired; reconnect your registered app.",
+            "Вход истёк, подключи ключ заново.",
+        ),
+        ("Sign-in cancelled.", "Вход отменён."),
+        ("Sign-in timed out.", "Время входа вышло, попробуй ещё раз."),
+        (
+            "SoundCloud authorization declined or rejected.",
+            "SoundCloud не дал разрешение на вход.",
+        ),
+        ("Account authorization", "Вход в аккаунт"),
+        (
+            "Unable to open the official authorization page",
+            "Не удалось открыть страницу входа",
+        ),
+        (
+            "GhoulCloud local login port 42967 is busy",
+            "Порт входа 42967 занят другой программой",
+        ),
+        (
+            "Could not disconnect; revoke GhoulCloud in SoundCloud settings.",
+            "Не удалось отозвать доступ, сделай это в настройках SoundCloud.",
+        ),
+        ("Disconnect returned", "Ответ на выход"),
+        (
+            "Could not reach the sign-in server",
+            "Нет связи с сервером входа. Проверь интернет и попробуй ещё раз.",
+        ),
+        (
+            "An invitation code is needed for the first sign-in",
+            "Для первого входа нужен код приглашения.",
+        ),
+        (
+            "This invitation code does not work any more",
+            "Этот код приглашения не подходит: он с ошибкой, уже использован или устарел.",
+        ),
+        (
+            "There are no free places on the sign-in server",
+            "На сервере входа больше нет мест. Напиши тому, кто тебя пригласил.",
+        ),
+        (
+            "This sign-in is out of date, start again",
+            "Этот вход устарел, начни заново.",
+        ),
+        (
+            "The sign-in server answered with an error",
+            "Сервер входа ответил ошибкой. Попробуй позже.",
+        ),
+        ("Sign-in server", "Ответ сервера входа"),
+        (
+            "Windows did not let the app wait for the browser",
+            "Windows не дала приложению дождаться браузера.",
+        ),
+        ("Profile", "Профиль SoundCloud"),
+        ("Only the owner can do this", "Это может только владелец."),
+        (
+            "This invitation is gone already",
+            "Этого приглашения уже нет.",
+        ),
+        (
+            "Too many invitations, delete some first",
+            "Приглашений слишком много, сначала удали лишние.",
+        ),
+        (
+            "The author does not let other apps play this track",
+            "автор не разрешил играть этот трек в других приложениях",
+        ),
+        (
+            "SoundCloud gives only a preview of this track to other apps",
+            "SoundCloud даёт приложениям только отрывок",
+        ),
+        (
+            "This track is protected and plays only on SoundCloud",
+            "трек защищён и играет только на SoundCloud",
+        ),
+        (
+            "SoundCloud sent an unknown stream",
+            "SoundCloud прислал звук в незнакомом виде",
+        ),
+        (
+            "Sign in to play SoundCloud tracks",
+            "Войди в SoundCloud, чтобы слушать его треки.",
+        ),
+        ("SoundCloud sound", "Звук SoundCloud"),
+        (
+            "Windows could not decrypt this profile's credentials.",
+            "Windows не смогла расшифровать сохранённый ключ.",
+        ),
+        (
+            "No protected SoundCloud app credentials found.",
+            "Сохранённый ключ SoundCloud не найден.",
+        ),
+    ];
+    // The longest match wins, details such as the HTTP code stay.
+    KNOWN
+        .iter()
+        .filter(|(en, _)| s.starts_with(en))
+        .max_by_key(|(en, _)| en.len())
+        .map_or_else(
+            || s.to_owned(),
+            |(en, ru)| {
+                let rest = &s[en.len()..];
+                if rest.starts_with(':') {
+                    format!(
+                        "{ru}{}",
+                        rest.replace("a few minutes", "несколько минут")
+                            .replace(" s", " с")
+                    )
+                } else {
+                    (*ru).to_owned()
+                }
+            },
+        )
+}
+pub(super) fn native_icon() -> egui::IconData {
+    let mut rgba = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64i32 {
+        for x in 0..64i32 {
+            let dx = x - 32;
+            let dy = y - 32;
+            let d2 = dx * dx + dy * dy;
+            let color = if d2 > 31 * 31 {
+                [0, 0, 0, 0]
+            } else if (27 * 27..=30 * 30).contains(&d2) {
+                [248, 90, 157, 255]
+            } else if ((x - 32).abs() <= 19 && (16..=37).contains(&y))
+                || ((x - 32).abs() <= 13 && (37..=48).contains(&y))
+            {
+                if ((19..=27).contains(&x) || (37..=45).contains(&x)) && (24..=33).contains(&y)
+                    || ((30..=34).contains(&x) && (34..=38).contains(&y))
+                    || ((41..=48).contains(&y) && x % 6 < 2)
+                {
+                    [27, 15, 29, 255]
+                } else {
+                    [255, 168, 208, 255]
+                }
+            } else {
+                [22, 13, 24, 255]
+            };
+            rgba.extend_from_slice(&color);
+        }
+    }
+    egui::IconData {
+        rgba,
+        width: 64,
+        height: 64,
+    }
+}

@@ -1,0 +1,738 @@
+//! What a listener does: click a cover, open a link, sort out favorites, move the menu.
+//! Real pointer and key events go through the shipping window. Sound and network are stand-ins.
+use super::motion_check::{key, pointer, Desk};
+use super::*;
+use egui::{pos2, vec2, Event as Input, Key};
+use ghoulcloud::Nav;
+
+fn log(d: &Desk) -> Vec<String> {
+    d.app.engine.log.borrow().clone()
+}
+fn last(d: &Desk) -> String {
+    log(d).last().cloned().unwrap_or_default()
+}
+fn tap_named(d: &mut Desk, name: &str) {
+    let at = d.named(name).center();
+    d.tap(at);
+    d.settle();
+}
+/// The track's name in the middle list, not in the player or beside it.
+fn row_of(d: &Desk, word: &str) -> Rect {
+    let area = d.plan().content;
+    d.texts(word)
+        .into_iter()
+        .find(|r| area.contains(r.center()))
+        .unwrap_or_else(|| panic!("no row {word:?}"))
+}
+fn files(d: &mut Desk) {
+    populate(&mut d.app);
+    // Click-to-play checks that the file exists. These are empty files, never decoded here.
+    for t in &d.app.state.tracks {
+        if let Source::Local(p) = &t.source {
+            std::fs::write(p, b"").unwrap();
+        }
+    }
+    d.app.state.queue.clear();
+    d.app.save();
+}
+fn listening(d: &mut Desk) {
+    files(d);
+    let l = d.app.state.lang;
+    d.key(Key::Num3);
+    d.settle();
+    assert_eq!(d.app.page, Page::Library);
+    // Newest first: five, four, long, red, one.
+    let title = row_of(d, "Tape four (sample)");
+    d.tap(title.center());
+    assert_eq!(
+        last(d),
+        "load Tape four (sample)",
+        "a click on the title plays"
+    );
+    d.settle();
+    assert_eq!(
+        d.app.engine.plan.borrow().len(),
+        3,
+        "the list goes on after it"
+    );
+    let row = d
+        .texts("Tape four (sample)")
+        .into_iter()
+        .find(|r| d.plan().content.contains(r.center()))
+        .unwrap();
+    let cover = pos2(row.left() - 30., row.center().y + 8.);
+    d.tap(cover);
+    assert_eq!(
+        last(d),
+        "pause",
+        "a click on the cover of the current track pauses"
+    );
+    d.settle();
+    d.key(Key::Space);
+    assert_eq!(last(d), "play", "space goes on");
+    d.settle();
+    let red = row_of(d, "Красный маршрут (пример)");
+    d.tap(pos2(red.left() - 30., red.center().y + 8.));
+    assert_eq!(
+        last(d),
+        "load Красный маршрут (пример)",
+        "a click on another cover plays it"
+    );
+    d.settle();
+    // Next, previous, keyboard.
+    tap_named(d, tr(l, "Next", "Дальше"));
+    assert_eq!(last(d), "load Tape one (sample)");
+    let ctrl = |k| {
+        [true, false].map(|pressed| Input::Key {
+            key: k,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        })
+    };
+    d.tick(0.05, ctrl(Key::ArrowLeft).to_vec());
+    assert_eq!(
+        last(d),
+        "load Красный маршрут (пример)",
+        "Ctrl+Left goes back"
+    );
+    d.settle();
+    // Seek: the value goes out once, on release.
+    let rail = d
+        .ctx
+        .read_response(egui::Id::new(("rail", "seek")))
+        .unwrap()
+        .rect;
+    let before = log(d).len();
+    d.tick(
+        0.02,
+        vec![Input::PointerMoved(rail.left_center() + vec2(20., 0.))],
+    );
+    d.tick(
+        0.02,
+        vec![pointer(rail.left_center() + vec2(20., 0.), true)],
+    );
+    d.tick(0.02, vec![Input::PointerMoved(rail.center())]);
+    d.tick(0.02, vec![]);
+    assert_eq!(log(d).len(), before, "nothing is sent while dragging");
+    d.tick(0.02, vec![pointer(rail.center(), false)]);
+    assert_eq!(log(d).len(), before + 1);
+    let at = d.app.engine.deck().at.as_secs();
+    assert!((64..=67).contains(&at), "the middle of 131 s, got {at}");
+    d.settle();
+    // Volume follows the drag, mute returns to the same level.
+    let vol = d
+        .ctx
+        .read_response(egui::Id::new(("rail", "vol")))
+        .unwrap()
+        .rect;
+    // A mouse arrives before it presses.
+    d.tick(0.02, vec![Input::PointerMoved(vol.center())]);
+    d.tick(0.02, vec![]);
+    d.tap(vol.center());
+    d.settle();
+    assert!(
+        (d.app.state.volume - 0.5).abs() < 0.02,
+        "{} at {vol:?} {:?} popup {}",
+        d.app.state.volume,
+        log(d),
+        d.ctx.memory(|m| m.any_popup_open())
+    );
+    tap_named(d, tr(l, "Mute", "Без звука"));
+    assert_eq!(d.app.state.volume, 0.);
+    tap_named(d, tr(l, "Sound on", "Включить звук"));
+    assert!((d.app.state.volume - 0.5).abs() < 0.02);
+    // The audio thread went on by itself while the window was minimized.
+    let next = d.app.state.tracks[0].clone();
+    let broken = d.app.state.tracks[2].clone();
+    d.app.engine.notes.borrow_mut().extend([
+        Note::Skipped(broken, "The file was moved or deleted".into()),
+        Note::Next(next.clone()),
+    ]);
+    d.app.engine.deck.borrow_mut().track = Some(next.clone());
+    d.settle();
+    assert_eq!(d.app.flow.now(), Some(next.id.as_str()));
+    assert_eq!(d.app.state.recent[0], next.id);
+    assert!(d
+        .app
+        .toast
+        .0
+        .contains(tr(l, "moved or deleted", "переместили или удалили")));
+    d.tick(7., vec![]);
+    d.tick(0.1, vec![]);
+    assert!(d.app.toast.0.is_empty(), "messages go away");
+    // A missing file says so and leaves the deck alone.
+    let gone = d.app.state.tracks[3].clone();
+    let Source::Local(path) = &gone.source else {
+        unreachable!()
+    };
+    std::fs::remove_file(path).unwrap();
+    let before = log(d).len();
+    d.tap(row_of(d, "Tape four (sample)").center());
+    assert_eq!(log(d).len(), before);
+    assert!(!d.app.status.is_empty() || !d.app.toast.0.is_empty());
+    d.settle();
+}
+fn queue(d: &mut Desk) {
+    let l = d.app.state.lang;
+    files(d);
+    let ids: Vec<_> = d.app.state.tracks.iter().map(|t| t.id.clone()).collect();
+    for id in &ids[..3] {
+        d.app.state.enqueue(id);
+    }
+    d.app.save();
+    d.key(Key::Q);
+    d.settle();
+    let press = |d: &mut Desk, i: usize, op: &str| {
+        let r = d
+            .ctx
+            .read_response(egui::Id::new(("queue-action", i, op)))
+            .unwrap()
+            .rect;
+        d.tap(r.center());
+        d.settle();
+    };
+    press(d, 0, "down");
+    assert_eq!(
+        d.app.state.queue,
+        [&ids[1], &ids[0], &ids[2]].map(Clone::clone)
+    );
+    // A click on a queued track plays it now and leaves the others where they are.
+    let third = d.app.state.tracks[2].title.clone();
+    d.tap(row_of(d, &third).center());
+    assert_eq!(last(d), format!("load {third}"));
+    assert_eq!(d.app.state.queue, [&ids[1], &ids[0]].map(Clone::clone));
+    d.app.state.enqueue(&ids[2]);
+    d.app.save();
+    d.settle();
+    press(d, 1, "remove");
+    assert_eq!(d.app.state.queue, [&ids[1], &ids[2]].map(Clone::clone));
+    d.tap(d.text_bounds(tr(l, "Clear", "Очистить")).center());
+    assert!(d.app.state.queue.is_empty());
+    d.key(Key::Escape);
+    d.settle();
+}
+fn favorites(d: &mut Desk) {
+    let l = d.app.state.lang;
+    files(d);
+    sign_in(&mut d.app);
+    // The same track saved here and liked there.
+    let both = cloud(0);
+    d.app.state.insert(both.clone());
+    d.app.state.toggle_like(&both.id);
+    d.app.account_data.as_mut().unwrap().next_likes =
+        url::Url::parse("https://api.soundcloud.com/me/likes/tracks?cursor=x").ok();
+    d.app.save();
+    d.key(Key::Num2);
+    d.settle();
+    let shown = d.app.views["likes-all"].rows.clone();
+    assert_eq!(
+        shown.len(),
+        62,
+        "60 likes and 2 files, the double appears once"
+    );
+    let saved = serde_json::to_string(&d.app.state).unwrap();
+    assert!(
+        !saved.contains("sc:soundcloud:tracks:5"),
+        "account likes stay out of the file"
+    );
+    // A catalog track plays here, and the list goes on after it. The site opens only on request.
+    let mine = Arc::new(d.app.state.tracks.clone());
+    d.app.start(&mine, 0);
+    d.settle();
+    crate::OPENED.lock().unwrap().clear();
+    let t = row_of(d, &cloud(1).title);
+    d.tap(t.center());
+    assert_eq!(last(d), format!("load {}", cloud(1).title));
+    assert!(crate::OPENED.lock().unwrap().is_empty());
+    d.settle();
+    assert!(d.app.engine.plan.borrow().len() > 50);
+    let plus = Rect::from_center_size(
+        pos2(d.plan().content.right() - 60., t.center().y + 9.),
+        vec2(2., 2.),
+    );
+    d.tap(plus.center());
+    assert_eq!(d.app.state.queue, [cloud(1).id]);
+    d.app.state.queue.clear();
+    let tag = d
+        .texts("SoundCloud")
+        .into_iter()
+        .find(|r| (r.center().y - t.center().y).abs() < 25.)
+        .unwrap();
+    d.tap(tag.center());
+    assert_eq!(
+        *crate::OPENED.lock().unwrap(),
+        ["https://soundcloud.com/sample/1"]
+    );
+    d.settle();
+    // Paging: the next page is asked for when the end of the list comes into view.
+    assert!(!log(d).contains(&"more likes".into()));
+    let at = d.plan().content.center();
+    for _ in 0..40 {
+        d.tick(
+            0.05,
+            vec![
+                Input::PointerMoved(at),
+                Input::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., -400.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    d.settle();
+    assert_eq!(log(d).iter().filter(|s| *s == "more likes").count(), 1);
+    d.app.likes_from = 2;
+    d.settle();
+    assert_eq!(d.app.views["likes"].rows.len(), 2, "only this PC");
+    d.app.likes_from = 1;
+    d.settle();
+    assert_eq!(d.app.views["likes"].rows.len(), 60, "only SoundCloud");
+    d.app.likes_from = 0;
+    // Signing out removes the likes from the page at once.
+    d.app.account_data = None;
+    d.app.rev += 1;
+    d.settle();
+    assert_eq!(d.app.views["likes-all"].rows.len(), 3);
+    let _ = l;
+}
+fn menu(d: &mut Desk) {
+    let l = d.app.state.lang;
+    d.key(Key::Num5);
+    d.settle();
+    d.tap(d.text_bounds(tr(l, "Edit menu", "Изменить меню")).center());
+    d.settle();
+    assert!(d.app.menu_edit);
+    let plan = d.plan();
+    let slot = |i: f32| {
+        pos2(
+            plan.menu.center().x,
+            plan.menu.top() + 7. + plan.step * (i + 0.5),
+        )
+    };
+    d.tick(0.02, vec![Input::PointerMoved(slot(2.))]);
+    d.tick(0.02, vec![pointer(slot(2.), true)]);
+    for k in 1..=10 {
+        d.tick(0.02, vec![Input::PointerMoved(slot(2. - k as f32 * 0.2))]);
+    }
+    d.tick(0.02, vec![pointer(slot(0.), false)]);
+    d.settle();
+    assert_eq!(
+        d.app.state.menu()[..3],
+        [Nav::Library, Nav::Home, Nav::Favorites]
+    );
+    assert!(d.app.menu_drag.is_none());
+    // The same with the keyboard.
+    d.ctx
+        .memory_mut(|m| m.request_focus(egui::Id::new(("menu", Nav::Library))));
+    d.tick(0.02, vec![]);
+    d.tick(
+        0.02,
+        vec![
+            key(Key::ArrowDown, true, false),
+            key(Key::ArrowDown, false, false),
+        ],
+    );
+    d.settle();
+    assert_eq!(d.app.state.menu()[..2], [Nav::Home, Nav::Library]);
+    d.ctx
+        .memory_mut(|m| m.surrender_focus(egui::Id::new(("menu", Nav::Library))));
+    d.tick(0.02, vec![]);
+    d.key(Key::Escape);
+    assert!(!d.app.menu_edit);
+    d.key(Key::Num2);
+    assert_eq!(
+        d.app.page,
+        Page::Library,
+        "number keys follow the new order"
+    );
+    // Restart: the order comes from the saved file.
+    let saved = serde_json::to_string(&d.app.state).unwrap();
+    let again: State = serde_json::from_str(&saved).unwrap();
+    assert_eq!(again.menu(), d.app.state.menu());
+    d.app.menu_edit = true;
+    d.settle();
+    d.tap(
+        d.text_bounds(tr(l, "Default order", "Вернуть как было"))
+            .center(),
+    );
+    d.settle();
+    assert_eq!(d.app.state.menu(), Nav::DEFAULT);
+    d.tap(d.text_bounds(tr(l, "Done", "Готово")).center());
+    d.settle();
+    assert!(!d.app.menu_edit);
+}
+fn search(d: &mut Desk) {
+    d.app.token = Some(api::Session::default());
+    d.key(Key::Num1);
+    d.tick(
+        0.02,
+        vec![Input::Key {
+            key: Key::K,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        }],
+    );
+    d.tick(0.02, vec![]);
+    d.tick(0.1, vec![Input::Text("tape".into())]);
+    assert_eq!(d.app.page, Page::Search);
+    assert!(!last(d).starts_with("search"), "not on every letter");
+    d.tick(0.1, vec![Input::Text(" 1".into())]);
+    d.tick(0.6, vec![]);
+    d.tick(0.1, vec![]);
+    assert_eq!(
+        last(d),
+        "search tape 1",
+        "half a second after the last letter"
+    );
+    d.key(Key::Num3);
+    assert_eq!(d.app.page, Page::Search, "digits are text while typing");
+    d.app.query.clear();
+    d.app.token = None;
+    d.ctx
+        .memory_mut(|m| m.surrender_focus(egui::Id::new("desk-query")));
+    d.key(Key::Num1);
+}
+fn account(d: &mut Desk) {
+    let l = d.app.state.lang;
+    let button = |d: &mut Desk, en: &'static str, ru: &'static str| {
+        d.tap(row_of(d, tr(l, en, ru)).center());
+        d.settle();
+    };
+    // Without a server and a key the app says so and offers no button that cannot work.
+    d.key(Key::Num4);
+    d.settle();
+    assert!(d
+        .texts(tr(l, "Sign in with SoundCloud", "Войти в SoundCloud"))
+        .is_empty());
+    // First start with a server: the code is typed on the same page as the button.
+    d.app.server = Some(api::Server);
+    d.settle();
+    let at = d.ctx.read_response(egui::Id::new("invite")).unwrap().rect;
+    d.tap(at.center());
+    d.settle();
+    d.tick(0.05, vec![Input::Text("AbC-123_xyz4".into())]);
+    assert_eq!(
+        d.app.page,
+        Page::CloudLibrary,
+        "digits in the code do not change the page"
+    );
+    assert_eq!(d.app.invite, "AbC-123_xyz4");
+    button(d, "Sign in with SoundCloud", "Войти в SoundCloud");
+    assert_eq!(last(d), "sign in");
+    // While the browser is open.
+    let cancel = Arc::new(AtomicBool::new(false));
+    d.app.busy.account = true;
+    d.app.login_cancel = Some(cancel.clone());
+    d.app
+        .sender
+        .send(Event::LoginPage(
+            "https://secure.soundcloud.com/authorize?x".into(),
+        ))
+        .unwrap();
+    d.settle();
+    crate::OPENED.lock().unwrap().clear();
+    button(d, "Open the page again", "Открыть ещё раз");
+    assert_eq!(crate::OPENED.lock().unwrap().len(), 1);
+    button(d, "Cancel sign-in", "Отменить вход");
+    assert!(cancel.load(Ordering::Acquire));
+    // A refusal stays readable on the page.
+    cancel.store(false, Ordering::Release);
+    d.app
+        .sender
+        .send(Event::Account(Err(ghoulcloud::service::explain(
+            "invite_invalid",
+            None,
+        ))))
+        .unwrap();
+    d.settle();
+    assert!(!d.app.account_trouble.is_empty() && d.app.login_cancel.is_none());
+    d.tick(20., vec![]);
+    assert_eq!(d.texts(&d.app.account_trouble.clone()).len(), 1);
+    // In: likes open at once, search works without any key.
+    let data = |key: &str, n: usize| api::AccountData {
+        key: key.into(),
+        username: key.into(),
+        likes: (0..n).map(cloud).collect(),
+        ..Default::default()
+    };
+    let session = || api::Session {
+        by_server: true,
+        owner: false,
+    };
+    d.app
+        .sender
+        .send(Event::Account(Ok((session(), data("ann", 5)))))
+        .unwrap();
+    d.settle();
+    assert_eq!(d.app.page, Page::Likes);
+    assert!(d.app.token.is_some() && d.app.state.member && d.app.invite.is_empty());
+    let saved = cloud(20);
+    d.app.state.insert(saved.clone());
+    d.app.state.toggle_like(&saved.id);
+    d.app.save();
+    d.settle();
+    assert_eq!(d.app.views["likes-all"].rows.len(), 6);
+    // No connection at a refresh: still signed in, with a way to try again.
+    d.app.account_data = None;
+    d.app
+        .sender
+        .send(Event::AccountRefresh(
+            Err("Could not reach SoundCloud".into()),
+            session(),
+            true,
+        ))
+        .unwrap();
+    d.key(Key::Num4);
+    d.settle();
+    button(d, "Try again", "Повторить");
+    assert_eq!(last(d), "refresh");
+    // The access was revoked on soundcloud.com: signed out, what was saved waits out of sight.
+    d.app
+        .sender
+        .send(Event::AccountRefresh(
+            Err(ghoulcloud::service::EXPIRED.into()),
+            session(),
+            true,
+        ))
+        .unwrap();
+    d.settle();
+    assert!(d.app.account.is_none() && d.app.token.is_none());
+    d.key(Key::Num2);
+    d.settle();
+    assert!(d.app.views["likes-all"].rows.is_empty());
+    assert!(d.app.state.tracks.iter().any(|t| t.id == saved.id));
+    assert!(d.app.state.cloud.is_empty());
+    // Somebody else on the same PC sees nothing of the first account.
+    d.app
+        .sender
+        .send(Event::Account(Ok((session(), data("bob", 2)))))
+        .unwrap();
+    d.settle();
+    assert_eq!(d.app.views["likes-all"].rows.len(), 2);
+    // Signing out and switching ask first.
+    d.key(Key::Num4);
+    d.settle();
+    button(d, "Sign out", "Выйти");
+    assert_ne!(last(d), "sign out");
+    button(d, "Stay", "Остаться");
+    button(d, "Switch account", "Сменить аккаунт");
+    button(d, "Switch account", "Сменить аккаунт");
+    assert_eq!(last(d), "switch");
+}
+fn colors(d: &mut Desk) {
+    use ghoulcloud::paint::Motion;
+    let l = d.app.state.lang;
+    let press = |d: &mut Desk, en: &'static str, ru: &'static str| {
+        d.tap(row_of(d, tr(l, en, ru)).center());
+        d.settle();
+    };
+    d.key(Key::Num5);
+    d.settle();
+    let delay = |d: &Desk| d.wake();
+    press(d, "My own", "Свой цвет");
+    assert!(d.app.state.paint.on);
+    press(d, "Gradient", "Градиент");
+    assert!(!d.app.state.paint.two);
+    d.idle();
+    press(d, "RGB", "RGB");
+    assert_eq!(d.app.state.paint.motion, Motion::Rainbow);
+    let before = d.app.palette(d.time());
+    d.tick(2., vec![Input::PointerGone]);
+    assert!(before != d.app.palette(d.time()), "it flows");
+    for _ in 0..4 {
+        d.tick(1., vec![]);
+    }
+    let w = delay(d);
+    assert!(
+        (40..=70).contains(&w.as_millis()),
+        "about 15 frames a second, {w:?}"
+    );
+    press(d, "Off", "Нет");
+    d.idle();
+    press(d, "Blue", "Синее");
+    assert!(!d.app.state.paint.on && d.app.state.theme == Theme::Blue);
+}
+fn discord_question(d: &mut Desk) {
+    let l = d.app.state.lang;
+    files(d);
+    let rows = d.app.state.tracks.clone();
+    assert!(d.texts(tr(l, "No, thanks", "Не надо")).is_empty());
+    d.app.start(&rows, 0);
+    d.settle();
+    let no = d.text_bounds(tr(l, "No, thanks", "Не надо"));
+    d.tap(no.center());
+    d.settle();
+    assert!(d.app.state.discord.asked && !d.app.state.discord.enabled);
+    assert!(
+        d.texts(tr(l, "No, thanks", "Не надо")).is_empty(),
+        "asked once"
+    );
+    d.app.state.discord.asked = false;
+    d.settle();
+    d.tap(d.text_bounds(tr(l, "Show", "Показывать")).center());
+    assert!(d.app.state.discord.enabled);
+}
+fn invitations(d: &mut Desk) {
+    let l = d.app.state.lang;
+    let press = |d: &mut Desk, en: &'static str, ru: &'static str| {
+        // In a small window the lower buttons need the wheel first.
+        for _ in 0..6 {
+            let area = d.plan().content;
+            if d.texts(tr(l, en, ru))
+                .iter()
+                .any(|r| area.contains(r.center()))
+            {
+                break;
+            }
+            d.tick(
+                0.1,
+                vec![
+                    Input::PointerMoved(area.center()),
+                    Input::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(0., -80.),
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+            d.settle();
+        }
+        d.tap(row_of(d, tr(l, en, ru)).center());
+        d.settle();
+    };
+    d.app.server = Some(api::Server);
+    sign_in(&mut d.app);
+    d.key(Key::Num4);
+    d.settle();
+    let word = tr(l, "Invitations", "Приглашения");
+    assert!(d.texts(word).is_empty(), "friends do not see the page");
+    d.app.page = Page::Invites;
+    d.settle();
+    assert_eq!(d.app.page, Page::CloudLibrary);
+    d.app.account = Some(api::Session {
+        by_server: true,
+        owner: true,
+    });
+    d.settle();
+    d.tap(row_of(d, word).center());
+    d.settle();
+    assert_eq!(
+        (d.app.page.clone(), last(d)),
+        (Page::Invites, "List".into())
+    );
+    d.app.invites = Some(sample_invites());
+    d.settle();
+    // A term of 30 days, three people.
+    d.tap(row_of(d, "3").center());
+    d.settle();
+    press(d, "30 days", "30 дн.");
+    press(d, "Create code", "Создать код");
+    assert_eq!(last(d), "Create { label: \"\", uses: 3, days: 30 }");
+    press(d, "Copy", "Копировать");
+    assert!(d.app.toast.0.contains(tr(l, "copied", "скопирован")));
+    press(d, "Change", "Изменить");
+    let id = d.app.invite_edit.as_ref().unwrap().id.clone();
+    d.tap(row_of(d, "+").center());
+    d.settle();
+    press(d, "Save", "Сохранить");
+    assert!(
+        last(d).starts_with(&format!("Edit {{ id: \"{id}\""))
+            && last(d).ends_with("left: 2, days: None }")
+    );
+    press(d, "Change", "Изменить");
+    press(d, "Delete…", "Удалить…");
+    let before = log(d).len();
+    press(d, "Keep", "Оставить");
+    assert_eq!(log(d).len(), before);
+    press(d, "Delete…", "Удалить…");
+    press(d, "Only the code", "Только код");
+    assert!(last(d).ends_with("people: false }"));
+}
+/// Nothing may leave its place or be drawn over the player at any size.
+fn layout() {
+    for (w, h) in [
+        (940, 600),
+        (1000, 640),
+        (1180, 700),
+        (1280, 780),
+        (1366, 768),
+        (1920, 1080),
+        (2560, 1440),
+    ] {
+        for lang in [Language::English, Language::Russian] {
+            let mut d = Desk::new((w, h), Theme::Pink, lang, None);
+            populate(&mut d.app);
+            put_on(&mut d.app);
+            d.settle();
+            let p = d.plan();
+            let rects = [
+                Some(p.menu),
+                Some(p.lists),
+                Some(p.content),
+                p.side,
+                Some(p.player),
+                Some(p.search),
+                Some(p.queue),
+            ];
+            let all: Vec<Rect> = rects.into_iter().flatten().collect();
+            for (i, a) in all.iter().enumerate() {
+                assert!(
+                    p.board.contains_rect(*a) && a.width() > 90. && a.height() > 30.,
+                    "{w}x{h} {i} {a:?}"
+                );
+                for b in &all[i + 1..] {
+                    assert!(!a.intersects(*b), "{w}x{h}: {a:?} over {b:?}");
+                }
+            }
+            assert!(p.content.width() >= 480., "{w}: rows need room");
+            sign_in(&mut d.app);
+            for page in [
+                Page::Home,
+                Page::Search,
+                Page::Library,
+                Page::Likes,
+                Page::CloudLibrary,
+                Page::Invites,
+                Page::Settings,
+                Page::Playlist(0),
+                Page::CloudPlaylist(0),
+                Page::Queue,
+            ] {
+                d.app.page = page;
+                d.settle();
+            }
+            let name = d.text_bounds("GhoulCloud");
+            assert!(p.board.contains_rect(name) && !name.intersects(p.search));
+        }
+    }
+}
+pub(super) fn run() {
+    layout();
+    println!("PASS layout: 7 window sizes x EN/RU, 9 pages, no overlaps");
+    for size in [(940, 600), (1280, 780)] {
+        for lang in [Language::English, Language::Russian] {
+            let new = || {
+                let mut d = Desk::new(size, Theme::Pink, lang, None);
+                d.tick(0., vec![]);
+                d.settle();
+                d.settle();
+                d
+            };
+            listening(&mut new());
+            queue(&mut new());
+            favorites(&mut new());
+            menu(&mut new());
+            search(&mut new());
+            account(&mut new());
+            colors(&mut new());
+            discord_question(&mut new());
+            invitations(&mut new());
+            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, invitations for the owner only", size.0, size.1);
+        }
+    }
+}

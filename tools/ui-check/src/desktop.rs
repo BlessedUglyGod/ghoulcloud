@@ -1,0 +1,248 @@
+//! The shipping window with stand-ins for sound, Discord, the network and the disk.
+//! Everything under src/desktop that decides what a press means or how it looks is the real file.
+use eframe::egui::{
+    self, Align, Color32 as C, Frame, Layout, Pos2, Rect, RichText as R, Sense, Stroke, Vec2,
+};
+use ghoulcloud::{flow::Flow, format_time, Language, Source, State, Theme, Track};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    time::Duration,
+};
+mod api {
+    use super::*;
+    #[derive(Clone, Default)]
+    pub struct Session {
+        pub by_server: bool,
+        pub owner: bool,
+    }
+    impl Session {
+        pub fn owner(&self) -> bool {
+            self.owner
+        }
+        pub fn by_server(&self) -> bool {
+            self.by_server
+        }
+    }
+    #[derive(Clone)]
+    pub struct Server;
+    impl Server {
+        pub fn page(&self, path: &str) -> Option<String> {
+            Some(format!("https://sign-in.example{path}"))
+        }
+    }
+    pub fn download_page() -> Option<String> {
+        None
+    }
+    pub fn server() -> Option<Server> {
+        None
+    }
+    pub fn open_page(url: &str) -> Result<(), ()> {
+        crate::that(url)
+    }
+    #[derive(Clone, Default)]
+    pub struct AccountData {
+        pub key: String,
+        pub username: String,
+        pub likes: Vec<Track>,
+        pub playlists: Vec<ghoulcloud::catalog::ProviderPlaylist>,
+        pub next_likes: Option<url::Url>,
+        pub next_playlists: Option<url::Url>,
+    }
+    pub fn saved_key_path() -> Option<PathBuf> {
+        None
+    }
+    pub fn forget_account() {}
+    pub fn set_voice(_: Option<Session>) {}
+}
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[path = "../../../src/desktop/controls.rs"]
+mod controls;
+#[path = "../../../src/desktop/desk.rs"]
+mod desk;
+#[path = "../../../src/desktop/glass.rs"]
+mod glass;
+#[path = "../../../src/desktop/icons.rs"]
+mod icons;
+#[path = "../../../src/desktop/invites.rs"]
+mod invites;
+#[path = "../../../src/desktop/motion.rs"]
+mod motion;
+#[path = "../../../src/desktop/pages.rs"]
+mod pages;
+#[path = "../../../src/desktop/settings.rs"]
+mod settings;
+#[path = "../../../src/desktop/shell.rs"]
+mod shell;
+#[path = "../../../src/desktop/theme.rs"]
+mod theme;
+#[path = "../../../src/desktop/track_rows.rs"]
+mod track_rows;
+#[path = "../../../src/desktop/transport.rs"]
+mod transport;
+use glass::*;
+use icons::*;
+use theme::*;
+
+include!("../../../src/desktop/model.rs");
+
+fn unix_ms() -> u64 {
+    1_700_000_000_000
+}
+/// Same surface as the audio thread's handle. Obeys at once, makes no sound, keeps a log.
+#[derive(Clone, Debug, Default)]
+struct Deck {
+    track: Option<Track>,
+    playing: bool,
+    loading: bool,
+    length: Option<Duration>,
+    at: Duration,
+}
+impl Deck {
+    fn position(&self) -> Duration {
+        self.at
+    }
+}
+#[allow(dead_code)]
+enum Note {
+    Next(Track),
+    Back(Track),
+    Skipped(Track, String),
+    Ended,
+    Sound(String),
+}
+#[derive(Default)]
+struct Engine {
+    deck: RefCell<Deck>,
+    log: RefCell<Vec<String>>,
+    plan: RefCell<Vec<String>>,
+    notes: RefCell<VecDeque<Note>>,
+}
+impl Engine {
+    fn did(&self, s: impl Into<String>) {
+        self.log.borrow_mut().push(s.into());
+    }
+    fn deck(&self) -> Deck {
+        self.deck.borrow().clone()
+    }
+    fn note(&self) -> Option<Note> {
+        self.notes.borrow_mut().pop_front()
+    }
+    fn load(&self, t: Track) {
+        self.did(format!("load {}", t.title));
+        *self.deck.borrow_mut() = Deck {
+            length: t.seconds.map(Duration::from_secs),
+            track: Some(t),
+            playing: true,
+            loading: false,
+            at: Duration::ZERO,
+        };
+    }
+    fn play(&self) {
+        self.did("play");
+        self.deck.borrow_mut().playing = true;
+    }
+    fn pause(&self) {
+        self.did("pause");
+        self.deck.borrow_mut().playing = false;
+    }
+    fn seek(&self, to: Duration) {
+        self.did(format!("seek {}", to.as_secs()));
+        self.deck.borrow_mut().at = to;
+    }
+    fn volume(&self, v: f32) {
+        self.did(format!("volume {:.0}", v * 100.));
+    }
+    fn stop(&self) {
+        self.did("stop");
+        *self.deck.borrow_mut() = Deck::default();
+    }
+    fn ahead(&self, tracks: Vec<Track>, _behind: Vec<Track>, _repeat: bool) {
+        *self.plan.borrow_mut() = tracks.into_iter().map(|t| t.title).collect();
+    }
+}
+#[allow(dead_code)]
+#[derive(Clone)]
+enum Link {
+    Off,
+    Ready,
+    Shown,
+    Closed,
+    Refused(String),
+}
+mod discord {
+    pub fn here() -> bool {
+        true
+    }
+}
+struct Discord;
+impl Discord {
+    fn link(&self) -> Link {
+        Link::Ready
+    }
+    fn set(&self, _: ghoulcloud::presence::Prefs, _: bool) {}
+}
+impl App {
+    fn connect_saved(&mut self) {}
+    fn connect(&mut self) {}
+    fn restore_account(&mut self) {}
+    fn login_account(&mut self) {
+        self.engine.did("sign in");
+    }
+    fn refresh_account(&mut self) {
+        self.engine.did("refresh");
+    }
+    fn disconnect_account(&mut self) {
+        self.engine
+            .did(if self.switch { "switch" } else { "sign out" });
+    }
+    fn change_invites(&mut self, c: ghoulcloud::service::Change) {
+        self.engine.did(format!("{c:?}"));
+    }
+    fn search_cloud(&mut self) {
+        self.query_at = None;
+        self.engine.did(format!("search {}", self.query.trim()));
+    }
+    fn search_more(&mut self) {}
+    fn more_account_likes(&mut self) {
+        self.engine.did("more likes");
+        if let Some(d) = &mut self.account_data {
+            d.next_likes = None;
+        }
+    }
+    fn more_account_playlists(&mut self) {}
+    fn want_logo(&mut self) {}
+    fn import(&mut self) {
+        self.engine.did("import");
+    }
+    fn import_paths(&mut self, _: Vec<PathBuf>) {}
+    fn track_art(&mut self, ui: &mut egui::Ui, size: Vec2, p: Palette, index: usize, _: &Track) {
+        artwork(ui, size, p, index);
+    }
+    fn save(&mut self) {
+        self.rev += 1;
+        self.dirty = false;
+    }
+    fn new() -> Self {
+        Self::blank(State::default(), PathBuf::new(), Engine::default(), Discord)
+    }
+}
+
+include!("harness_tail.inc");
+
+#[path = "motion_check.rs"]
+mod motion_check;
+pub fn check_motion(dir: Option<&std::path::Path>, part: Option<usize>) {
+    motion_check::run(dir, part);
+}
+#[path = "use_check.rs"]
+mod use_check;
+pub fn check_use() {
+    use_check::run();
+}

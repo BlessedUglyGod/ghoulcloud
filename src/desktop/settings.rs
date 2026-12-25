@@ -1,0 +1,617 @@
+//! Account and Settings: everything that is needed rarely.
+use super::*;
+fn line(ui: &mut egui::Ui, p: Palette, name: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal_wrapped(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(118., 35.), Sense::hover());
+        fit(
+            ui.painter(),
+            r,
+            name,
+            14.5,
+            500,
+            p.soft,
+            egui::Align2::LEFT_CENTER,
+        );
+        add(ui);
+    });
+}
+impl App {
+    pub(super) fn account_page(&mut self, ui: &mut egui::Ui, p: Palette) {
+        panel(ui, p, |ui| {
+            if self.account_data.is_some() {
+                self.account_in(ui, p);
+            } else if self.account.is_some() {
+                self.account_waiting(ui, p);
+            } else {
+                self.account_out(ui, p);
+            }
+        });
+    }
+    pub(super) fn trouble(&self, ui: &mut egui::Ui, p: Palette) {
+        if !self.account_trouble.is_empty() {
+            label(ui, self.account_trouble.as_str(), 15., p.accent);
+        }
+    }
+    fn privacy_link(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        let Some(page) = self.server.as_ref().and_then(|s| s.page("/privacy")) else {
+            return;
+        };
+        if button(ui, tr(l, "Privacy", "Приватность"), p, false).clicked()
+            && api::open_page(&page).is_err()
+        {
+            self.say("Could not open the browser.", "Не удалось открыть браузер.");
+        }
+    }
+    /// Nobody is signed in.
+    fn account_out(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        label(ui, tr(l, "Your SoundCloud", "Твой SoundCloud"), 27., p.text);
+        if let Some(cancel) = self.login_cancel.clone() {
+            label(
+                ui,
+                tr(
+                    l,
+                    "The SoundCloud page is open in your browser. Sign in there and allow access, then come back.",
+                    "В браузере открылась страница SoundCloud. Войди там, разреши доступ и вернись сюда.",
+                ),
+                15.,
+                p.soft,
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                if let Some(page) = self.login_page.clone() {
+                    if button(
+                        ui,
+                        tr(l, "Open the page again", "Открыть ещё раз"),
+                        p,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        let _ = api::open_page(&page);
+                    }
+                    if button(ui, tr(l, "Copy the link", "Скопировать ссылку"), p, false).clicked()
+                    {
+                        ui.ctx().copy_text(page);
+                        self.say(
+                            "Copied. Open the link in a browser on this PC.",
+                            "Скопировано. Открой ссылку в браузере на этом ПК.",
+                        );
+                    }
+                }
+                if button(ui, tr(l, "Cancel sign-in", "Отменить вход"), p, false).clicked()
+                {
+                    cancel.store(true, Ordering::Release);
+                }
+            });
+            return;
+        }
+        if self.server.is_none() && self.token.is_none() {
+            if self.busy.app {
+                ui.spinner();
+                return;
+            }
+            label(
+                ui,
+                tr(
+                    l,
+                    "This copy of GhoulCloud has no sign-in server yet. Music from this PC works without it.",
+                    "К этой копии GhoulCloud ещё не подключён сервер входа. Музыка с этого ПК работает и без него.",
+                ),
+                15.,
+                p.soft,
+            );
+            return;
+        }
+        label(
+            ui,
+            tr(
+                l,
+                "You sign in on SoundCloud's own page, so this app never sees your password. It reads your profile name, likes and playlists, and changes nothing.",
+                "Вход идёт на странице самого SoundCloud, пароль приложение не видит. Оно читает имя профиля, лайки и плейлисты и ничего не меняет.",
+            ),
+            15.,
+            p.soft,
+        );
+        self.trouble(ui, p);
+        if self.server.is_some() && !self.state.member {
+            let w = ui.available_width().min(420.);
+            let resp = field(
+                ui,
+                "invite",
+                &mut self.invite,
+                tr(
+                    l,
+                    "Invitation code, only the first time",
+                    "Код приглашения, только в первый раз",
+                ),
+                p,
+                w,
+                false,
+            );
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.login_account();
+            }
+        }
+        ui.add_space(2.);
+        ui.horizontal_wrapped(|ui| {
+            if self.busy.account {
+                ui.spinner();
+                return;
+            }
+            let name = tr(l, "Sign in with SoundCloud", "Войти в SoundCloud");
+            if button(ui, name, p, true).clicked() {
+                self.login_account();
+            }
+            self.privacy_link(ui, p);
+        });
+        if self.server.is_some() && self.state.member {
+            // Signed in before, perhaps with another account or on a server that forgot them.
+            ui.collapsing(
+                tr(
+                    l,
+                    "I have an invitation code",
+                    "У меня есть код приглашения",
+                ),
+                |ui| {
+                    let w = ui.available_width().min(420.);
+                    field(
+                        ui,
+                        "invite",
+                        &mut self.invite,
+                        tr(l, "Invitation code", "Код приглашения"),
+                        p,
+                        w,
+                        false,
+                    );
+                },
+            );
+        }
+    }
+    /// There is a sign-in, but the likes have not come yet: loading, or no connection.
+    fn account_waiting(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        label(ui, tr(l, "Your SoundCloud", "Твой SoundCloud"), 27., p.text);
+        if self.busy.account {
+            ui.spinner();
+            return;
+        }
+        self.trouble(ui, p);
+        label(
+            ui,
+            tr(
+                l,
+                "You are still signed in. Try again when the connection is back.",
+                "Вход сохранён. Повтори, когда связь появится.",
+            ),
+            15.,
+            p.soft,
+        );
+        ui.horizontal_wrapped(|ui| {
+            if button(ui, tr(l, "Try again", "Повторить"), p, true).clicked() {
+                self.refresh_account();
+            }
+            if button(ui, tr(l, "Sign out", "Выйти"), p, false).clicked() {
+                self.disconnect_account();
+            }
+        });
+    }
+    fn account_in(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        let Some((name, likes, more, lists)) = self.account_data.as_ref().map(|d| {
+            (
+                d.username.clone(),
+                d.likes.len(),
+                d.next_likes.is_some(),
+                d.playlists.len(),
+            )
+        }) else {
+            return;
+        };
+        label(ui, name, 27., p.text);
+        label(
+            ui,
+            format!(
+                "{}: {likes}{}   ·   {}: {lists}",
+                tr(l, "Likes loaded", "Загружено лайков"),
+                if more { "+" } else { "" },
+                tr(l, "Playlists", "Плейлистов")
+            ),
+            15.,
+            p.soft,
+        );
+        self.trouble(ui, p);
+        ui.add_space(4.);
+        if let Some(other) = self.leaving {
+            let saved = self.state.saved_by_viewer();
+            let mut text = if other {
+                tr(
+                    l,
+                    "Sign out and sign in with another account?",
+                    "Выйти и войти другим аккаунтом?",
+                )
+            } else {
+                tr(l, "Sign out?", "Выйти из аккаунта?")
+            }
+            .to_owned();
+            if saved > 0 {
+                text += &format!(
+                    " {}: {saved}.",
+                    tr(
+                        l,
+                        "SoundCloud tracks you saved in this app will be removed from it",
+                        "Из приложения уберутся сохранённые тобой треки SoundCloud"
+                    )
+                );
+            }
+            if other {
+                text += tr(
+                    l,
+                    " Your browser may remember the old account: sign out on soundcloud.com first.",
+                    " Браузер может помнить старый аккаунт: сначала выйди из него на soundcloud.com.",
+                );
+            }
+            label(ui, text, 15., p.text);
+            ui.horizontal_wrapped(|ui| {
+                let yes = if other {
+                    tr(l, "Switch account", "Сменить аккаунт")
+                } else {
+                    tr(l, "Sign out", "Выйти")
+                };
+                if button(ui, yes, p, true).clicked() {
+                    self.switch = other;
+                    self.disconnect_account();
+                }
+                if button(ui, tr(l, "Stay", "Остаться"), p, false).clicked() {
+                    self.leaving = None;
+                }
+                if other
+                    && button(
+                        ui,
+                        tr(l, "Open soundcloud.com", "Открыть soundcloud.com"),
+                        p,
+                        false,
+                    )
+                    .clicked()
+                {
+                    let _ = api::open_page("https://soundcloud.com/");
+                }
+            });
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if button(ui, tr(l, "Open favorites", "Открыть избранное"), p, true).clicked()
+            {
+                self.jump(Page::Likes);
+            }
+            if self.busy.account {
+                ui.spinner();
+                return;
+            }
+            if button(ui, tr(l, "Refresh", "Обновить"), p, false).clicked() {
+                self.refresh_account();
+            }
+            if self.owner() && button(ui, tr(l, "Invitations", "Приглашения"), p, false).clicked()
+            {
+                self.open_invites();
+            }
+            if button(ui, tr(l, "Switch account", "Сменить аккаунт"), p, false).clicked()
+            {
+                self.leaving = Some(true);
+            }
+            if button(ui, tr(l, "Sign out", "Выйти"), p, false).clicked() {
+                self.leaving = Some(false);
+            }
+            self.privacy_link(ui, p);
+        });
+        ui.add_space(4.);
+        label(
+            ui,
+            tr(
+                l,
+                "Likes and playlists are kept only while the app is open. Windows encrypts the sign-in for this user. SoundCloud tracks play here from SoundCloud and are never saved. Tracks it does not give in full are not shown.",
+                "Лайки и плейлисты хранятся, только пока приложение открыто. Вход шифрует Windows для этого пользователя. Треки SoundCloud играют здесь прямо с SoundCloud и не сохраняются. Те, что он не даёт целиком, не показаны.",
+            ),
+            13.5,
+            p.soft,
+        );
+    }
+    pub(super) fn settings_page(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        panel(ui, p, |ui| {
+            label(ui, tr(l, "Appearance", "Вид"), 20., p.text);
+            line(ui, p, tr(l, "Glass", "Стекло"), |ui| {
+                for (t, n) in [
+                    (Theme::Blue, tr(l, "Blue", "Синее")),
+                    (Theme::Pink, tr(l, "Pink", "Розовое")),
+                    (Theme::Amber, tr(l, "Amber", "Янтарь")),
+                ] {
+                    if button(ui, n, p, self.state.theme == t && !self.state.paint.on).clicked() {
+                        self.state.theme = t;
+                        self.state.paint.on = false;
+                        self.save();
+                    }
+                }
+                if button(ui, tr(l, "My own", "Свой цвет"), p, self.state.paint.on).clicked()
+                {
+                    self.state.paint.on = true;
+                    self.save();
+                }
+            });
+            self.paint_lines(ui, p);
+            line(ui, p, tr(l, "Language", "Язык"), |ui| {
+                for (t, n) in [
+                    (Language::English, "English"),
+                    (Language::Russian, "Русский"),
+                ] {
+                    if button(ui, n, p, self.state.lang == t).clicked() {
+                        self.state.lang = t;
+                        self.save();
+                        self.discord
+                            .set(self.discord_prefs(), t == Language::Russian);
+                    }
+                }
+            });
+            line(ui, p, tr(l, "Menu", "Меню"), |ui| {
+                if button(ui, tr(l, "Edit menu", "Изменить меню"), p, self.menu_edit).clicked()
+                {
+                    self.menu_edit = !self.menu_edit;
+                }
+                if switch(
+                    ui,
+                    "reduced-motion",
+                    tr(l, "Reduce motion", "Меньше анимации"),
+                    self.state.reduced_motion,
+                    p,
+                ) {
+                    self.state.reduced_motion = !self.state.reduced_motion;
+                    self.save();
+                }
+            });
+        });
+        self.discord_card(ui, p);
+        panel(ui, p, |ui| {
+            label(ui, tr(l, "Keys", "Клавиши"), 20., p.text);
+            for (k, what) in [
+                ("Space", tr(l, "Play and pause", "Играть и пауза")),
+                (
+                    "Ctrl ← →",
+                    tr(l, "Previous and next track", "Предыдущий и следующий трек"),
+                ),
+                ("Ctrl K", tr(l, "Search", "Поиск")),
+                ("Ctrl O", tr(l, "Add files", "Добавить файлы")),
+                ("Q", tr(l, "Queue", "Очередь")),
+                (
+                    "⏯  ⏮  ⏭",
+                    tr(
+                        l,
+                        "Media keys and headset. Pause twice: next track",
+                        "Клавиши музыки и наушники. Пауза дважды: следующий трек",
+                    ),
+                ),
+                (
+                    "1–5",
+                    tr(l, "Menu entries, top to bottom", "Пункты меню сверху вниз"),
+                ),
+            ] {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(82., 25.), Sense::hover());
+                    key(ui.painter(), r, p, k, false);
+                    label(ui, what, 14., p.text);
+                });
+            }
+            label(ui, format!("GhoulCloud {VERSION}"), 13., p.soft);
+        });
+        self.catalog_card(ui, p);
+    }
+    /// One color or two, still or flowing. Everything on the page follows at once.
+    fn paint_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
+        use ghoulcloud::paint::Motion;
+        if !self.state.paint.on {
+            return;
+        }
+        let l = self.state.lang;
+        let mut next = self.state.paint;
+        let rainbow = next.motion == Motion::Rainbow;
+        if !rainbow {
+            line(ui, p, tr(l, "Colors", "Цвета"), |ui| {
+                ui.spacing_mut().interact_size = egui::vec2(54., 35.);
+                egui::color_picker::color_edit_button_srgb(ui, &mut next.a);
+                if next.two {
+                    egui::color_picker::color_edit_button_srgb(ui, &mut next.b);
+                }
+                if switch(ui, "paint-two", tr(l, "Gradient", "Градиент"), next.two, p) {
+                    next.two = !next.two;
+                }
+            });
+        }
+        line(ui, p, tr(l, "Flow", "Переливание"), |ui| {
+            for (m, n) in [
+                (Motion::Still, tr(l, "Off", "Нет")),
+                (Motion::Shimmer, tr(l, "My colors", "Свои цвета")),
+                (Motion::Rainbow, "RGB"),
+            ] {
+                if button(ui, n, p, next.motion == m).clicked() {
+                    next.motion = m;
+                }
+            }
+            if next.motion != Motion::Still {
+                ui.add_space(8.);
+                label(ui, tr(l, "Speed", "Скорость"), 14., p.soft);
+                for n in 1..=5u8 {
+                    if button(ui, n.to_string(), p, next.speed == n).clicked() {
+                        next.speed = n;
+                    }
+                }
+            }
+        });
+        if next != self.state.paint {
+            self.state.paint = next;
+            self.dirty = true;
+        }
+        // Dragging in the color field changes it many times a second: write once, afterwards.
+        if self.dirty && !ui.input(|i| i.pointer.any_down()) {
+            self.save();
+        }
+    }
+    fn discord_card(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        let mut next = self.state.discord.clone();
+        panel(ui, p, |ui| {
+            label(ui, "Discord", 20., p.text);
+            ui.horizontal_wrapped(|ui| {
+                if switch(
+                    ui,
+                    "discord-on",
+                    tr(l, "Show what I listen to", "Показывать, что я слушаю"),
+                    next.enabled,
+                    p,
+                ) {
+                    next.enabled = !next.enabled;
+                }
+                if next.enabled
+                    && switch(
+                        ui,
+                        "discord-track",
+                        tr(l, "With title and artist", "С названием и артистом"),
+                        next.share_track,
+                        p,
+                    )
+                {
+                    next.share_track = !next.share_track;
+                }
+            });
+            let state = match self.discord.link() {
+                Link::Off => tr(
+                    l,
+                    "Off. Discord gets nothing from this app.",
+                    "Выключено. Discord ничего не получает от приложения.",
+                )
+                .into(),
+                Link::Ready => tr(
+                    l,
+                    "Ready. The card appears while a track plays.",
+                    "Готово. Карточка появится, пока играет трек.",
+                )
+                .into(),
+                Link::Shown => {
+                    tr(l, "Discord accepted the card.", "Discord принял карточку.").into()
+                }
+                Link::Closed => tr(
+                    l,
+                    "Discord is not running. The app will try again by itself.",
+                    "Discord не запущен. Приложение само попробует ещё раз.",
+                )
+                .into(),
+                Link::Refused(why) => {
+                    format!("{}: {why}", tr(l, "Discord refused", "Discord отказал"))
+                }
+            };
+            label(ui, state, 14., p.soft);
+            // The common page is in the package. Only the owner tries out another one.
+            if !next.enabled || !self.owner() {
+                return;
+            }
+            let w = (ui.available_width() - 128.).clamp(120., 460.);
+            line(
+                ui,
+                p,
+                tr(l, "Button link", "Ссылка кнопки"),
+                |ui| {
+                    field(ui, "discord-link", &mut next.link, "https://", p, w, false);
+                },
+            );
+            if !next.link.trim().is_empty() && next.link().is_none() {
+                label(
+                    ui,
+                    tr(
+                        l,
+                        "The link must be a full https:// address.",
+                        "Нужен полный адрес, начиная с https://.",
+                    ),
+                    13.5,
+                    p.accent,
+                );
+            }
+        });
+        if next != self.state.discord {
+            next.asked = true;
+            self.state.discord = next;
+            self.discord
+                .set(self.discord_prefs(), l == Language::Russian);
+            self.dirty = true;
+        }
+        // Typing is saved once, when the field is left.
+        let typing = ui.memory(|m| m.focused() == Some(egui::Id::new("discord-link")));
+        if self.dirty && !typing && !ui.input(|i| i.pointer.any_down()) {
+            self.save();
+        }
+    }
+    /// Only for whoever registered the application. With a sign-in server nobody needs a key.
+    fn catalog_card(&mut self, ui: &mut egui::Ui, p: Palette) {
+        if self.server.is_some() {
+            return;
+        }
+        let l = self.state.lang;
+        panel(ui, p, |ui| {
+            ui.collapsing(
+                tr(l, "For the owner of the app", "Для владельца приложения"),
+                |ui| {
+                    if self.busy.app {
+                        ui.spinner();
+                        return;
+                    }
+                    if self.token.is_some() {
+                        label(
+                            ui,
+                            tr(
+                                l,
+                                "The SoundCloud key is connected.",
+                                "Ключ SoundCloud подключён.",
+                            ),
+                            14.,
+                            p.soft,
+                        );
+                        return;
+                    }
+                    if api::saved_key_path().is_some_and(|v| v.is_file())
+                        && button(
+                            ui,
+                            tr(l, "Connect the saved key", "Подключить сохранённый ключ"),
+                            p,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        self.connect_saved();
+                    }
+                    label(
+                        ui,
+                        tr(
+                            l,
+                            "Friends do not need this. The keys of your own registered SoundCloud application work only on this PC, encrypted by Windows.",
+                            "Друзьям это не нужно. Ключи твоего зарегистрированного приложения SoundCloud работают только на этом ПК, их шифрует Windows.",
+                        ),
+                        14.,
+                        p.soft,
+                    );
+                    let w = ui.available_width().min(470.);
+                    field(ui, "client-id", &mut self.client_id, "Client ID", p, w, false);
+                    field(
+                        ui,
+                        "client-secret",
+                        &mut self.client_secret,
+                        "Client secret",
+                        p,
+                        w,
+                        true,
+                    );
+                    if button(ui, tr(l, "Connect", "Подключить"), p, true).clicked() {
+                        self.connect();
+                    }
+                },
+            );
+        });
+    }
+}

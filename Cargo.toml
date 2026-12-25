@@ -1,0 +1,31 @@
+[package]
+name = "ghoulcloud"
+version = "0.8.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2.5"
+sha2 = "0.10"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
+rodio = { version = "0.20.1", default-features = false }
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm", "adpcm"] }
+rfd = "0.15.3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
+open = "5"
+getrandom = "0.3"
+lofty = "0.25.4"
+raw-window-handle = "0.6"
+windows = { version = "0.58", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_System_WinRT"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 8

@@ -1,0 +1,11 @@
+// Cloudflare settings. No secret belongs in this file: they are set with "wrangler secret put".
+{
+  "name": "ghoulcloud",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "SIGN_IN", "class_name": "SignIn" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SignIn"] }],
+  "observability": { "enabled": false }
+}

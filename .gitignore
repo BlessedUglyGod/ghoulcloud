@@ -1,0 +1,16 @@
+target/
+node_modules/
+.wrangler/
+__pycache__/
+
+# Never commit these
+service.json
+.env*
+.dev.vars*
+*.dpapi
+*.key
+*.pem
+*.pfx
+server-owner.xml
+server-data.json
+library.json

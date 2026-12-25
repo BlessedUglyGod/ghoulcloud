@@ -1,0 +1,56 @@
+# GhoulCloud 0.8.0 · Project map
+
+A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
+
+| Path | Use it for |
+|---|---|
+| `src/main.rs`, `src/desktop.rs` | Entry point, `--self-test`, startup, saving, what the deck tells Discord |
+| `src/desktop/model.rs` | The App struct, pages, events, cached lists. Included by the client and by the UI check |
+| `src/desktop/shell.rs` | One frame: worker answers in, message on top, when to redraw |
+| `src/desktop/desk.rs` | Layout (`Plan`), top search, menu and its editor, playlists, side panel, shortcuts |
+| `src/desktop/pages.rs`, `settings.rs` | Home, Search, Library, Favorites, playlists, Queue; Account and Settings |
+| `src/desktop/track_rows.rs` | The track row: click, heart, queue, menu. Draws only visible rows |
+| `src/desktop/controls.rs` | Player strip: buttons, time line, volume |
+| `src/desktop/transport.rs` | What a press means: play, open SoundCloud, next, back, shuffle |
+| `src/flow.rs` | Rules of what plays next. Pure, tested |
+| `src/desktop/player.rs` | The audio thread. Moves on without the window. Self-test |
+| `src/desktop/media.rs` | Media keys, headset buttons, the Windows media panel. Presses go to the audio thread, not to the window |
+| `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |
+| `src/desktop/invites.rs` | The owner's invitations page |
+| `src/desktop/tape.rs` | One decoder for files: all formats, seek, length |
+| `src/hls.rs`, `src/desktop/live.rs` | SoundCloud streams: the list of pieces (pure, tested); loading and decoding ahead, in memory only |
+| `src/presence.rs`, `src/desktop/discord.rs` | Discord card: content and pace (pure, tested); the pipe thread |
+| `src/desktop/local_library.rs` | File dialog, dropped files and folders, tags, covers |
+| `src/desktop/account.rs`, `src/api.rs`, `src/catalog.rs` | SoundCloud requests, tokens, checked addresses |
+| `src/service.rs`, `src/desktop/service_win.rs` | Sign-in for everyone through the server: address, browser return, error words (pure, tested); the requests |
+| `src/desktop/credentials.rs` | Windows encryption of the sign-in, test profile, opening the browser |
+| `src/oauth.rs`, `src/desktop/oauth_win.rs` | The owner's own key on their own PC, only without `service.json` |
+| `src/desktop/glass.rs`, `icons.rs`, `motion.rs`, `theme.rs` | Glass, drawn icons, press, glow, paw prints, colors, Russian for worker messages |
+| `src/lib.rs` | Saved state, menu order, playlists |
+| `server/core.mjs` | The sign-in server: all rules, no platform code |
+| `server/worker.mjs`, `wrangler.jsonc`, `Deploy.ps1`, `Invite.ps1` | Cloudflare wrapper, publishing, invitations |
+| `server/node.mjs`, `admin.mjs` | The same server on any PC, used by the tests |
+| `server/soundcloud.fake.mjs`, `server.test.mjs` | Stand-in for SoundCloud, server tests |
+| `tools/ui-check/` | The shipping window without Windows: input checks and pictures |
+| `docs/` | `AUTH_ARCHITECTURE.md`, `SERVER_SETUP_RU.md`, `THIRD_PARTY.txt` |
+
+## Rules that are easy to break
+- The audio thread owns playback. The window sends commands and the plan ahead, then follows notes. Never decide the next track in the window alone: Windows does not draw a minimized window.
+- Every change of the library goes through `App::save`. It also renews the cached lists.
+- Account likes live in memory only. They must not reach `library.json`.
+- Redraws are requested, never constant. Check the idle test in `motion_check.rs` after touching motion.
+- User data: `%LOCALAPPDATA%\GhoulCloud`. Files `sc-app.dpapi` and `sc-account.dpapi` belong to one Windows user and are never packaged.
+- `service.json` (see `service.example.json`) next to the program holds the public server address. No secret may ever be added to it. Optional `page`: the download page for the button of the Discord card.
+- Catalog tracks saved in the app belong to an account (`State.owners`). Read tracks through `find`, `filtered` or `shown`, never straight from `tracks`.
+- `GHOULCLOUD_PROFILE` with a full path starts the app on another profile, next to the real one.
+
+- SoundCloud sound: only through `api::stream`, only tracks it calls playable, never to disk, always with uploader, logo and link.
+
+## Checks
+```
+ghoulcloud.exe --stream-test report.txt    needs a signed-in user, plays nothing aloud
+cargo test --lib --locked
+node --test server/server.test.mjs
+cargo run --release --locked --manifest-path tools/ui-check/Cargo.toml -- --self-check
+ghoulcloud.exe --self-test report.txt [files to decode]
+```
