@@ -27,14 +27,14 @@ def make(dest,files,prefix):
             expected,name=row.split('  ',1)
             assert hashlib.sha256(z.read(prefix+'/'+name)).hexdigest()==expected
     print(dest.name, len(files), 'files;', hashlib.sha256(dest.read_bytes()).hexdigest())
-files={n:root/n for n in ('Cargo.toml','Cargo.lock','README.md','PROJECT_MAP.md','CHANGELOG.md','discord-icon.png')}
+files={n:root/n for n in ('LICENSE','Cargo.toml','Cargo.lock','README.md','PROJECT_MAP.md','CHANGELOG.md','discord-icon.png')}
 for d in ('src','docs','assets','scripts','server','tools/ui-check'):
     for path in (root/d).rglob('*'):
         rel=path.relative_to(root).as_posix()
         if path.is_file() and safe(rel):files[rel]=path
 base='GhoulCloud_'+v
 make(out/(base+'_Source.zip'),files,'GhoulCloud')
-win={n:root/n for n in ('README.md','assets/rubik/OFL.txt','assets/rubik/README.md','docs/AUTH_ARCHITECTURE.md','CHANGELOG.md')}
+win={n:root/n for n in ('LICENSE','README.md','assets/rubik/OFL.txt','assets/rubik/README.md','docs/AUTH_ARCHITECTURE.md','CHANGELOG.md')}
 win['GhoulCloud.exe']=exe
 service=root/'service.json'
 if service.is_file():

@@ -29,7 +29,7 @@ Where things are in the code: [PROJECT_MAP.md](PROJECT_MAP.md). How sign-in work
 Questions, or want to try the app without your own API access and hosting? Write on Telegram: [@bluntcell](https://t.me/bluntcell). Temporary test access by invitation is possible and can be withdrawn at any time.
 
 ## License
-No license has been chosen for this code yet, so the usual copyright applies. The Rubik fonts are under the [OFL](assets/rubik/OFL.txt), libraries are listed in [docs/THIRD_PARTY.txt](docs/THIRD_PARTY.txt).
+[MIT](LICENSE): use it as you like, but keep the copyright notice with the author's name. The Rubik fonts are under the [OFL](assets/rubik/OFL.txt), libraries are listed in [docs/THIRD_PARTY.txt](docs/THIRD_PARTY.txt).
 
 ---
 
