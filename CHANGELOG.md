@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.11.0 · 2026-12-26 · Stations, SoundCloud's selections
+- SoundCloud's own selections for you at the top of Home: Daily Drops, Weekly Wave and Your Mix. They are the same as on the site, nothing is made up here.
+- A station button next to every SoundCloud track and in the player: similar tracks, starting now. When that track plays already, it goes on and the station comes after it. Artists have a station on their profile.
+- Liked stations: a heart on the page of a station, a list of them in Favorites. It is a real like on SoundCloud, and the only thing the app changes there. Stations liked on the site are in the list as well.
+- In a session a station goes to the common queue as one block.
+- The small picture on a Discord invitation is the cover of the track again. Without one it is the GhoulCloud icon.
+
 ## 0.10.1 · 2026-12-26 · Invitation links
 - An invitation link next to the session code, for any chat. It starts GhoulCloud and joins, also when the app is closed. Without the app it leads to the page with the download.
 - The small picture on a Discord invitation is now the GhoulCloud icon. Discord keeps the one an invitation was sent with, so the cover of the first track stayed there. The cover of the current track is sent as the banner of the invitation.

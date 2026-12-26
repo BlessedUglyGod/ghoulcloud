@@ -99,13 +99,6 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
     }
     a["details_url"] = json!(PAGE);
     a["assets"]["large_url"] = json!(PAGE);
-    // Discord keeps the large picture that an invitation was sent with, so that one is the app's.
-    // The cover of the track goes where it stays live: the banner, and the small picture.
-    let cover = std::mem::replace(&mut a["assets"]["large_image"], json!(ICON));
-    if cover != ICON {
-        a["assets"]["invite_cover_image"] = cover.clone();
-        a["assets"]["small_image"] = cover;
-    }
     // The label of the group must not give the code away.
     use sha2::Digest;
     let id: String = sha2::Sha256::digest(&room.code)[..12]
@@ -271,11 +264,8 @@ mod tests {
         let mut now = song();
         now.cover_url = Some("https://i1.sndcdn.com/art.jpg".into());
         let a = room_activity(Some(&now), &room, &p, true);
-        assert_eq!(a["assets"]["large_image"], ICON, "true for every track");
-        assert_eq!(
-            a["assets"]["invite_cover_image"],
-            "https://i1.sndcdn.com/art.jpg"
-        );
+        // Discord keeps this picture on the invitation, whatever plays later.
+        assert_eq!(a["assets"]["large_image"], "https://i1.sndcdn.com/art.jpg");
         p.share_track = false;
         let a = room_activity(Some(&song()), &room, &p, true);
         assert!(!a.to_string().contains("Night bus"));

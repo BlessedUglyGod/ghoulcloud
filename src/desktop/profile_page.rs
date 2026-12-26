@@ -173,6 +173,16 @@ impl App {
                                 label(ui, tr(l, "This is you", "Это ты"), 14., p.soft);
                             }
                             self.call_button(ui, p, urn);
+                            let number = urn.rsplit(':').next().unwrap_or_default();
+                            let station = format!(
+                                "{}artist-stations:{number}",
+                                ghoulcloud::catalog::STATIONS
+                            );
+                            let name = tr(l, "Station of this artist", "Станция автора");
+                            if button(ui, name, p, false).clicked() {
+                                self.station_trouble.clear();
+                                self.open_station(&station);
+                            }
                         });
                     });
                 });

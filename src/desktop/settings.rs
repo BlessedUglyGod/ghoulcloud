@@ -315,8 +315,8 @@ impl App {
             ui,
             tr(
                 l,
-                "Likes and playlists are kept only while the app is open. Windows encrypts the sign-in for this user. SoundCloud tracks play here from SoundCloud and are never saved. Tracks it does not give in full are not shown.",
-                "Лайки и плейлисты хранятся, только пока приложение открыто. Вход шифрует Windows для этого пользователя. Треки SoundCloud играют здесь прямо с SoundCloud и не сохраняются. Те, что он не даёт целиком, не показаны.",
+                "Likes and playlists are kept only while the app is open. Windows encrypts the sign-in for this user. SoundCloud tracks play here from SoundCloud and are never saved. Tracks it does not give in full are not shown. The app changes one thing on SoundCloud: the like of a station, when you press its heart.",
+                "Лайки и плейлисты хранятся, только пока приложение открыто. Вход шифрует Windows для этого пользователя. Треки SoundCloud играют здесь прямо с SoundCloud и не сохраняются. Те, что он не даёт целиком, не показаны. Меняет приложение на SoundCloud только одно: лайк станции, когда ты сам нажмёшь её сердце.",
             ),
             13.5,
             p.soft,

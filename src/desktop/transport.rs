@@ -48,6 +48,13 @@ impl App {
             }
         }
     }
+    /// The track that plays goes on, and these come after it.
+    pub(super) fn follow_with(&mut self, rows: &[Track]) {
+        self.state.meet(rows);
+        let ids = rows.iter().map(|r| r.id.clone()).collect();
+        self.flow.start(ids, 0, self.state.shuffle.then(seed));
+        self.send_plan();
+    }
     fn load(&mut self, t: Track) {
         self.state.remember(&t.id);
         self.save();

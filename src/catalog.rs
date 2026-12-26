@@ -63,6 +63,59 @@ impl Shelf {
         }
     }
 }
+/// SoundCloud's name for playlists it makes itself: stations, daily and weekly selections.
+pub const STATIONS: &str = "soundcloud:system-playlists:";
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ProviderStation {
+    pub urn: Option<String>,
+    pub title: Option<String>,
+    pub tracks: Option<Vec<ProviderTrack>>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Station {
+    pub urn: String,
+    pub title: String,
+    pub tracks: std::sync::Arc<Vec<Track>>,
+}
+pub fn station_urn(s: &str) -> bool {
+    s.strip_prefix(STATIONS).is_some_and(|n| {
+        (1..=100).contains(&n.len())
+            && n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b":-_".contains(&b))
+    })
+}
+/// The station of a track in this app, by the track's id.
+pub fn track_station(id: &str) -> Option<String> {
+    let number = id.strip_prefix("sc:soundcloud:tracks:")?;
+    let urn = format!("{STATIONS}track-stations:{number}");
+    station_urn(&urn).then_some(urn)
+}
+pub fn provider_station(s: ProviderStation) -> Option<Station> {
+    let urn = s.urn.filter(|u| station_urn(u))?;
+    let tracks: Vec<Track> = s
+        .tracks
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(provider_track)
+        .collect();
+    Some(Station {
+        urn,
+        title: s
+            .title
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| "SoundCloud".into()),
+        tracks: std::sync::Arc::new(tracks),
+    })
+}
+/// The selections SoundCloud keeps for one person, best known first. The mixes are counted up
+/// until one is missing.
+pub fn picks_of(user: &str) -> (Vec<String>, impl Iterator<Item = String>) {
+    let me = user.rsplit(':').next().unwrap_or_default().to_owned();
+    let fixed = ["new-for-you", "weekly"].map(|k| format!("{STATIONS}{k}:{me}"));
+    let mixes = (1..=6).map(move |i| format!("{STATIONS}your-moods:{me}:{i}"));
+    (fixed.to_vec(), mixes)
+}
 /// One page of a shelf. Only the part that fits the shelf is filled.
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
@@ -325,6 +378,36 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+    #[test]
+    fn stations_are_known_by_their_names() {
+        assert_eq!(
+            track_station("sc:soundcloud:tracks:12").as_deref(),
+            Some("soundcloud:system-playlists:track-stations:12")
+        );
+        assert!(track_station("local:C:\\a.mp3").is_none());
+        for bad in [
+            "soundcloud:playlists:1",
+            STATIONS,
+            "soundcloud:system-playlists:a/../b",
+        ] {
+            assert!(!station_urn(bad), "{bad}");
+        }
+        let s = r#"{"urn":"soundcloud:system-playlists:weekly:7","title":"Weekly Wave","tracks":[
+            {"urn":"soundcloud:tracks:1","title":"a","access":"playable","permalink_url":"https://soundcloud.com/a/a"},
+            {"urn":"soundcloud:tracks:2","title":"b","access":"preview","permalink_url":"https://soundcloud.com/a/b"}]}"#;
+        let s = provider_station(serde_json::from_str(s).unwrap()).unwrap();
+        assert_eq!(
+            (s.title.as_str(), s.tracks.len()),
+            ("Weekly Wave", 1),
+            "previews stay out"
+        );
+        let (fixed, mixes) = picks_of("soundcloud:users:7");
+        assert_eq!(fixed[1], "soundcloud:system-playlists:weekly:7");
+        assert_eq!(
+            mixes.last().unwrap(),
+            "soundcloud:system-playlists:your-moods:7:6"
+        );
     }
     #[test]
     fn next_pages_of_a_profile_stay_with_that_person() {

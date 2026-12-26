@@ -580,8 +580,8 @@ fn discord_question(d: &mut Desk) {
 /// Presses a button of the middle page by its words.
 fn press(d: &mut Desk, en: &'static str, ru: &'static str) {
     let l = d.app.state.lang;
-    // In a small window the lower buttons need the wheel first.
-    for _ in 0..14 {
+    // In a small window the lower buttons need the wheel first, the upper ones the way back.
+    for turn in 0..28 {
         let area = d.plan().content;
         if d.texts(tr(l, en, ru))
             .iter()
@@ -595,7 +595,7 @@ fn press(d: &mut Desk, en: &'static str, ru: &'static str) {
                 Input::PointerMoved(area.center()),
                 Input::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
-                    delta: vec2(0., -80.),
+                    delta: vec2(0., if turn < 14 { -80. } else { 160. }),
                     modifiers: egui::Modifiers::NONE,
                 },
             ],
@@ -749,6 +749,86 @@ fn profiles(d: &mut Desk) {
     press(d, "Try again", "Повторить");
     assert!(log(d).len() > before);
 }
+fn stations(d: &mut Desk) {
+    d.app.state.discord.asked = true;
+    sign_in(&mut d.app);
+    d.key(Key::Num2);
+    d.settle();
+    // A row's station: plays when it comes.
+    let name = tr(
+        d.app.state.lang,
+        "Station: similar tracks",
+        "Станция: похожие треки",
+    );
+    d.tap(d.named(name).center());
+    d.settle();
+    let Page::Station(urn) = d.app.page.clone() else {
+        panic!("{:?}", d.app.page)
+    };
+    assert_eq!(last(d), format!("station {urn}"));
+    let kind = urn
+        .strip_prefix("soundcloud:system-playlists:")
+        .unwrap()
+        .to_owned();
+    let s = d.app.account.clone().unwrap();
+    d.app.station_came(
+        urn.clone(),
+        Ok(sample_station(&kind, "Similar", 20)),
+        s.clone(),
+    );
+    assert_eq!(last(d), "load Night drive (sample) 20");
+    assert_eq!(d.app.engine.plan.borrow().len(), 8);
+    d.settle();
+    // From a track that plays: it goes on, the station comes after it.
+    let playing = d.app.deck.track.clone().unwrap();
+    let before = log(d).len();
+    d.app.play_station(&playing);
+    let own = ghoulcloud::catalog::track_station(&playing.id).unwrap();
+    let kind = own
+        .strip_prefix("soundcloud:system-playlists:")
+        .unwrap()
+        .to_owned();
+    d.app.station_came(
+        own.clone(),
+        Ok(sample_station(&kind, "Similar", 30)),
+        s.clone(),
+    );
+    assert!(!log(d)[before..].iter().any(|x| x.starts_with("load")));
+    assert_eq!(d.app.engine.plan.borrow().len(), 9);
+    d.settle();
+    // The heart, and the list of liked ones in Favorites.
+    let like = tr(
+        d.app.state.lang,
+        "Like this on SoundCloud",
+        "Лайкнуть на SoundCloud",
+    );
+    d.tap(d.named(like).center());
+    d.settle();
+    assert_eq!(last(d), format!("like true {own}"));
+    d.app.station_liked(&own, true, Ok(()));
+    d.key(Key::Num2);
+    d.settle();
+    press(d, "Stations", "Станции");
+    press(d, "Similar", "Similar");
+    assert_eq!(d.app.page, Page::Station(own));
+    press(d, "Back", "Назад");
+    assert_eq!(d.app.page, Page::Likes);
+    // Selections on Home are asked for once.
+    d.key(Key::Num1);
+    d.settle();
+    d.settle();
+    let asked = log(d).iter().filter(|x| *x == "picks").count();
+    assert_eq!(asked, 1);
+    d.app.picks = sample_picks();
+    d.settle();
+    press(d, "Weekly Wave", "Weekly Wave");
+    assert_eq!(
+        d.app.page,
+        Page::Station("soundcloud:system-playlists:weekly:1".into())
+    );
+    press(d, "Play", "Играть");
+    assert_eq!(last(d), "load Slow signal, a sample title that is deliberately far too long for its row and must end with dots 30");
+}
 fn restart(d: &mut Desk) {
     files(d);
     sign_in(&mut d.app);
@@ -898,6 +978,7 @@ fn layout() {
                 Page::CloudLibrary,
                 Page::Invites,
                 Page::Together,
+                Page::Station("soundcloud:system-playlists:weekly:1".into()),
                 Page::Settings,
                 Page::Playlist(0),
                 Page::CloudPlaylist(0),
@@ -934,9 +1015,10 @@ pub(super) fn run() {
             updates(&mut new());
             together(&mut new());
             profiles(&mut new());
+            stations(&mut new());
             restart(&mut new());
             invitations(&mut new());
-            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, profiles, the same place after a restart, invitations for the owner only", size.0, size.1);
+            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, profiles, stations and selections, the same place after a restart, invitations for the owner only", size.0, size.1);
         }
     }
 }

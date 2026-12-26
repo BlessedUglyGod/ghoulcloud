@@ -42,6 +42,8 @@ enum Page {
     /// Somebody on SoundCloud, and one of their playlists.
     Profile(String),
     ProfileList(String, usize),
+    /// A station or another playlist that SoundCloud made.
+    Station(String),
     Settings,
     CloudLibrary,
     Invites,
@@ -72,6 +74,18 @@ enum Event {
     Invites(Result<ghoulcloud::service::Invites, String>),
     /// The version ready for the next start, and whether nobody asked for the check.
     Update(Result<Option<String>, String>, bool),
+    Station(
+        String,
+        Result<ghoulcloud::catalog::Station, String>,
+        api::Session,
+    ),
+    /// Selections for this listener, and the stations they like, when those could be read.
+    Picks(
+        Vec<ghoulcloud::catalog::Station>,
+        Option<Vec<ghoulcloud::catalog::Station>>,
+        api::Session,
+    ),
+    StationLiked(String, bool, Result<(), String>, api::Session),
     /// Somebody's profile, or a shelf of it (true: one more page of it).
     Visited(
         String,
@@ -93,6 +107,8 @@ struct Busy {
     invites: bool,
     update: bool,
     profile: bool,
+    station: bool,
+    picks: bool,
 }
 struct InviteNew {
     label: String,
@@ -175,6 +191,13 @@ struct App {
     told: ghoulcloud::presence::Prefs,
     update: Option<Result<Option<String>, String>>,
     visits: HashMap<String, profile_page::Visit>,
+    stations: HashMap<String, ghoulcloud::catalog::Station>,
+    /// Pressed, but not here yet: the station and the track it was made from.
+    station_wanted: Option<(String, Track)>,
+    station_trouble: String,
+    picks: Vec<ghoulcloud::catalog::Station>,
+    picks_at: Option<f64>,
+    liked_stations: Vec<ghoulcloud::catalog::Station>,
     shelf: ghoulcloud::catalog::Shelf,
     /// Where "Back" leads from a profile.
     back: Vec<Page>,
@@ -259,6 +282,12 @@ impl App {
             invites_ended: false,
             discord_here: None,
             visits: HashMap::new(),
+            stations: HashMap::new(),
+            station_wanted: None,
+            station_trouble: String::new(),
+            picks: vec![],
+            picks_at: None,
+            liked_stations: vec![],
             shelf: Default::default(),
             back: vec![],
             trace: Arc::default(),
@@ -363,7 +392,9 @@ impl App {
         };
         let needs = match page {
             Page::CloudPlaylist(i) => Some(*i),
-            Page::Profile(_) | Page::ProfileList(..) | Page::Invites => Some(0),
+            Page::Profile(_) | Page::ProfileList(..) | Page::Station(_) | Page::Invites => {
+                Some(0)
+            }
             _ => None,
         };
         let there = self.account_data.as_ref();

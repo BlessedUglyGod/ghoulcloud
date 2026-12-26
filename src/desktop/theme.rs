@@ -80,7 +80,11 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 53] = [
+    const KNOWN: [(&str, &str); 54] = [
+        (
+            "SoundCloud has no station for this",
+            "Для этого у SoundCloud нет станции.",
+        ),
         (
             "This session is over or the code is wrong",
             "Сеанс закончился или код неверный.",

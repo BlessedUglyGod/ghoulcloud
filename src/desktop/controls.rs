@@ -288,7 +288,16 @@ impl App {
             self.source_mark(ui, mark);
             self.official_link(ui, mark, &t);
         }
-        let title = Rect::from_min_max(pos2(x, cy - 23.), pos2(heart.left() - 4., cy + 1.));
+        let mut end = heart.left();
+        if cloud {
+            let station = heart.translate(egui::vec2(-34., 0.));
+            end = station.left();
+            let name = tr(l, "Station: similar tracks", "Станция: похожие треки");
+            if icon_button(ui, station, "now-station", Icon::Station, name, p, false).clicked() {
+                self.play_station(&t);
+            }
+        }
+        let title = Rect::from_min_max(pos2(x, cy - 23.), pos2(end - 4., cy + 1.));
         fit(
             ui.painter(),
             title,

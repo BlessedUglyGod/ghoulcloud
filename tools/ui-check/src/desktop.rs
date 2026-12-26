@@ -81,6 +81,8 @@ mod profile_page;
 mod settings;
 #[path = "../../../src/desktop/shell.rs"]
 mod shell;
+#[path = "../../../src/desktop/station_page.rs"]
+mod station_page;
 #[path = "../../../src/desktop/theme.rs"]
 mod theme;
 #[path = "../../../src/desktop/together_page.rs"]
@@ -234,6 +236,16 @@ impl App {
     }
     fn auto_updates(&mut self, on: bool) {
         self.state.updates_off = !on;
+    }
+    fn ask_station(&mut self, urn: &str) {
+        self.busy.station = true;
+        self.engine.did(format!("station {urn}"));
+    }
+    fn ask_picks(&mut self) {
+        self.engine.did("picks");
+    }
+    fn like_station(&mut self, urn: &str, on: bool) {
+        self.engine.did(format!("like {on} {urn}"));
     }
     fn ask_profile(
         &mut self,

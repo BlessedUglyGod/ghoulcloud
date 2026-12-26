@@ -51,6 +51,18 @@ pub fn render_preview(
             *d.app.party.view.borrow_mut() = Arc::new(sample_room());
             Page::Together
         }
+        "picks" => {
+            d.app.picks = sample_picks();
+            d.app.picks_at = Some(0.);
+            Page::Home
+        }
+        "station" => {
+            let s = sample_station("track-stations:3", "Night drive (sample) 3", 20);
+            d.app.liked_stations.push(s.clone());
+            let urn = s.urn.clone();
+            d.app.stations.insert(urn.clone(), s);
+            Page::Station(urn)
+        }
         "profile" => {
             *d.app.party.view.borrow_mut() = Arc::new(sample_room());
             d.app.updated_from = Some("0.9.0".into());
@@ -130,6 +142,21 @@ fn sample_profile(n: u32, name: &str) -> ghoulcloud::catalog::Profile {
         tracks: Some(3),
         ..Default::default()
     }
+}
+fn sample_station(kind: &str, title: &str, from: usize) -> ghoulcloud::catalog::Station {
+    ghoulcloud::catalog::Station {
+        urn: format!("soundcloud:system-playlists:{kind}"),
+        title: title.into(),
+        tracks: Arc::new((from..from + 9).map(cloud).collect()),
+    }
+}
+fn sample_picks() -> Vec<ghoulcloud::catalog::Station> {
+    vec![
+        sample_station("new-for-you:1", "Daily Drops", 20),
+        sample_station("weekly:1", "Weekly Wave", 30),
+        sample_station("your-moods:1:1", "Your Mix 1", 40),
+        sample_station("your-moods:1:2", "Your Mix 2", 50),
+    ]
 }
 fn sample_visit(app: &mut App) -> String {
     let x = sample_profile(5, "sample friend");

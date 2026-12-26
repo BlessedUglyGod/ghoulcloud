@@ -34,6 +34,12 @@ impl App {
         self.invites = None;
         self.invite_edit = None;
         self.visits.clear();
+        self.stations.clear();
+        self.station_wanted = None;
+        self.station_trouble.clear();
+        self.picks.clear();
+        self.picks_at = None;
+        self.liked_stations.clear();
         self.send_plan();
     }
     /// The sign-in ended without the listener's wish. What they saved waits, out of sight.
@@ -47,7 +53,7 @@ impl App {
         self.rev += 1;
         if matches!(
             self.page,
-            Page::CloudPlaylist(_) | Page::Profile(_) | Page::ProfileList(..)
+            Page::CloudPlaylist(_) | Page::Profile(_) | Page::ProfileList(..) | Page::Station(_)
         ) {
             self.jump(Page::CloudLibrary);
         }
@@ -186,6 +192,23 @@ impl App {
                     self.status = ready_next(l, v);
                 }
                 self.update = Some(result);
+            }
+            Event::Station(urn, result, session) => self.station_came(urn, result, session),
+            Event::Picks(picks, liked, session) => {
+                self.busy.picks = false;
+                if self.account.is_some() {
+                    self.account = Some(session);
+                    self.picks = picks;
+                    if let Some(liked) = liked {
+                        self.liked_stations = liked;
+                    }
+                }
+            }
+            Event::StationLiked(urn, on, result, session) => {
+                if self.account.is_some() {
+                    self.account = Some(session);
+                }
+                self.station_liked(&urn, on, result);
             }
             Event::Visited(urn, what, result, session) => {
                 let expired = matches!(&result, Err(e) if e == ghoulcloud::service::EXPIRED);
@@ -334,6 +357,8 @@ impl eframe::App for App {
             || self.busy.invites
             || self.busy.update
             || self.busy.profile
+            || self.busy.station
+            || self.busy.picks
             || self.importing
             || !self.cover_inflight.is_empty()
         {

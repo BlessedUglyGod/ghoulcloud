@@ -61,6 +61,8 @@ mod settings;
 mod shell;
 #[path = "desktop/single_instance.rs"]
 mod single_instance;
+#[path = "desktop/station_page.rs"]
+mod station_page;
 #[path = "desktop/tape.rs"]
 mod tape;
 #[path = "desktop/theme.rs"]

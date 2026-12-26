@@ -85,6 +85,24 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
       return say(200, { collection: rows.slice(at, at + n), next_href: at + n < rows.length ? next.href : null });
     };
     const likes = Array.from({ length: people[who] ?? 0 }, (_, i) => track(who, i)).filter((t) => allowed.includes(t.access));
+    const made = /^\/system-playlists\/(soundcloud:system-playlists:([\w-]+):(\w+)(?::(\d+))?)$/.exec(decodeURIComponent(url.pathname));
+    const station = (urn, kind, of, no) => ({
+      kind: 'system-playlist', urn, title: { 'new-for-you': 'Daily Drops', weekly: 'Weekly Wave', 'your-moods': `Your Mix ${no}` }[kind] ?? `${of} station`,
+      tracks: Array.from({ length: 12 }, (_, i) => ({ ...track('similar', i + (Number(no) || 0) * 20), title: `${kind} ${no ?? ''} track ${i}` })).filter((t) => t.access === 'playable'),
+    });
+    if (made) {
+      const [, urn, kind, of, no] = made;
+      if (kind === 'your-moods' && Number(no) > 2) return say(404, {});
+      return say(200, station(urn, kind, of, no));
+    }
+    const liked = /^\/likes\/playlists\/(soundcloud:system-playlists:([\w-]+):(\w+))$/.exec(decodeURIComponent(url.pathname));
+    if (liked) {
+      world.stations ??= new Map();
+      if (req.method === 'POST') world.stations.set(liked[1], station(...liked.slice(1)));
+      else if (req.method !== 'DELETE' || !world.stations.delete(liked[1])) return say(404, {});
+      return say(200, { status: 'ok' });
+    }
+    if (url.pathname === '/me/likes/system-playlists') return page([...(world.stations ?? new Map()).values()]);
     const theirs = /^\/users\/soundcloud:users:(\w+)(?:\/(.+))?$/.exec(decodeURIComponent(url.pathname));
     if (theirs) {
       const [, w, shelf] = theirs;

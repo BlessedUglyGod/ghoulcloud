@@ -351,6 +351,75 @@ impl Session {
             next_playlists,
         })
     }
+    pub fn station(&mut self, urn: &str) -> Result<catalog::Station, String> {
+        if !catalog::station_urn(urn) {
+            return Err("Station: invalid response".into());
+        }
+        let path = format!("/system-playlists/{urn}");
+        let mut url = api_endpoint(&path);
+        url.query_pairs_mut().append_pair("access", "playable");
+        let res = self.fetch(url, &path)?;
+        if res.status().as_u16() == 404 {
+            return Err("SoundCloud has no station for this".into());
+        }
+        let s: catalog::ProviderStation =
+            decode_json(response_ok(res, "SoundCloud API")?, "Station")?;
+        catalog::provider_station(s).ok_or_else(|| "Station: invalid response".into())
+    }
+    /// Daily and weekly selections. A new account may have none of them.
+    pub fn picks(&mut self, user: &str) -> Vec<catalog::Station> {
+        let (fixed, mixes) = catalog::picks_of(user);
+        let mut out: Vec<_> = fixed.iter().filter_map(|u| self.station(u).ok()).collect();
+        out.extend(mixes.map_while(|u| self.station(&u).ok()));
+        out.retain(|s| !s.tracks.is_empty());
+        out
+    }
+    pub fn liked_stations(&mut self) -> Result<Vec<catalog::Station>, String> {
+        const PATH: &str = "/me/likes/system-playlists";
+        let mut url = api_endpoint(PATH);
+        url.query_pairs_mut()
+            .append_pair("limit", "100")
+            .append_pair("linked_partitioning", "true");
+        let page: Collection<catalog::ProviderStation> =
+            decode_json(self.get(url, PATH)?, "Stations")?;
+        let (rows, _) = page.into_parts();
+        Ok(rows
+            .into_iter()
+            .filter_map(catalog::provider_station)
+            .collect())
+    }
+    /// The only thing this app ever changes on SoundCloud, and only when the heart was pressed.
+    pub fn like_station(&mut self, urn: &str, on: bool) -> Result<(), String> {
+        if !catalog::station_urn(urn) {
+            return Err("Station: invalid response".into());
+        }
+        if Instant::now() >= self.expires {
+            self.refresh(false)?
+        }
+        let url = routed(api_endpoint(&format!("/likes/playlists/{urn}")));
+        let http = client()?;
+        let perform = |access: &str| {
+            let ask = if on {
+                http.post(url.clone())
+            } else {
+                http.delete(url.clone())
+            };
+            ask.header("Authorization", format!("OAuth {access}"))
+                .header("Content-Length", "0")
+                .send()
+                .map_err(|_| "Could not reach SoundCloud".to_string())
+        };
+        let mut res = perform(&self.access)?;
+        if res.status().as_u16() == 401 {
+            self.refresh(true)?;
+            res = perform(&self.access)?;
+        }
+        // Taking back a like that is not there is fine as well.
+        if !on && res.status().as_u16() == 404 {
+            return Ok(());
+        }
+        response_ok(res, "SoundCloud API").map(|_| ())
+    }
     pub fn profile(&mut self, urn: &str) -> Result<catalog::Sheet, String> {
         if !catalog::user_urn(urn) {
             return Err("Profile: invalid response".into());

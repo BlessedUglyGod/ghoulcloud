@@ -57,6 +57,7 @@ impl App {
             Page::CloudLibrary => self.account_page(ui, p),
             Page::Profile(urn) => self.profile_page(ui, p, &urn),
             Page::ProfileList(urn, i) => self.profile_list_page(ui, p, &urn, i),
+            Page::Station(urn) => self.station_page(ui, p, &urn),
             Page::Settings => self.settings_page(ui, p),
             Page::Invites => self.invites_page(ui, p),
             Page::Queue => self.queue_page(ui, p),
@@ -116,7 +117,12 @@ impl App {
             self.welcome(ui, p);
             return;
         }
-        head(ui, p, tr(l, "Home", "Главная"), |_| {});
+        head(ui, p, tr(l, "Home", "Главная"), |ui| {
+            if self.busy.picks {
+                ui.spinner();
+            }
+        });
+        self.picks(ui, p);
         if !recent.is_empty() {
             part(ui, p, tr(l, "Recently played", "Недавно играло"));
             self.rows(ui, p, &recent);
@@ -430,6 +436,7 @@ impl App {
                         tr(l, "All", "Все"),
                         "SoundCloud",
                         tr(l, "On this PC", "На этом ПК"),
+                        tr(l, "Stations", "Станции"),
                     ]
                     .into_iter()
                     .enumerate()
@@ -450,6 +457,14 @@ impl App {
                     false,
                 );
             });
+        }
+        if self.likes_from == 3 {
+            if self.picks_at.is_none() && !self.busy.picks {
+                self.picks_at = Some(ui.input(|i| i.time));
+                self.ask_picks();
+            }
+            self.liked_stations_part(ui, p);
+            return;
         }
         let filter = self.likes_filter.clone();
         let rows = self.favorites(self.likes_from, &filter);

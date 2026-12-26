@@ -179,10 +179,16 @@ impl App {
         }
         let heart = slot(36.);
         self.heart(ui, heart, t, p);
-        let time = Rect::from_min_max(
-            pos2(heart.left() - 56., r.top()),
-            pos2(heart.left() - 8., r.bottom()),
-        );
+        let mut from = heart.left();
+        if !local {
+            let station = slot(36.);
+            from = station.left();
+            let name = tr(l, "Station: similar tracks", "Станция: похожие треки");
+            if icon_button(ui, station, "station", Icon::Station, name, p, false).clicked() {
+                self.play_station(t);
+            }
+        }
+        let time = Rect::from_min_max(pos2(from - 56., r.top()), pos2(from - 8., r.bottom()));
         let a = ui.painter();
         fit(
             a,

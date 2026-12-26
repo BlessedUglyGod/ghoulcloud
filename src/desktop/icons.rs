@@ -26,6 +26,7 @@ pub(super) enum Icon {
     Grip,
     Close,
     Fresh,
+    Station,
 }
 /// Icons are designed on a 24 by 24 field around the center of `r`.
 pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
@@ -176,6 +177,17 @@ pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
                 for y in [-5., 0., 5.] {
                     a.circle_filled(p(x, y), 1.4 * k, c);
                 }
+            }
+        }
+        Icon::Station => {
+            // A dot that sends to both sides.
+            a.circle_filled(m, 2. * k, c);
+            for (r, side) in [(4.6, 0.), (4.6, 180.), (8., 0.), (8., 180.)] {
+                let bow = (0..=8).map(|i| {
+                    let t = (side - 42. + 84. * i as f32 / 8.0_f32).to_radians();
+                    p(r * t.cos(), r * t.sin())
+                });
+                a.add(Shape::line(bow.collect(), pen));
             }
         }
         Icon::Fresh => {

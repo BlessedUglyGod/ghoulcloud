@@ -184,6 +184,43 @@ impl App {
             let _ = tx.send(Event::Found(result, token, query, true));
         });
     }
+    fn with_session(&mut self, work: impl FnOnce(api::Session) -> Event + Send + 'static) -> bool {
+        let Some(session) = self.account.clone() else {
+            return false;
+        };
+        let tx = self.sender.clone();
+        thread::spawn(move || {
+            let _ = tx.send(work(session));
+        });
+        true
+    }
+    pub(super) fn ask_station(&mut self, urn: &str) {
+        let urn = urn.to_owned();
+        self.busy.station = self.with_session(move |mut s| {
+            let result = s.station(&urn);
+            Event::Station(urn, result, s)
+        });
+    }
+    pub(super) fn ask_picks(&mut self) {
+        let Some(me) = self.my_urn().map(str::to_owned) else {
+            return;
+        };
+        self.busy.picks = self.with_session(move |mut s| {
+            let picks = s.picks(&me);
+            let liked = s.liked_stations().ok();
+            Event::Picks(picks, liked, s)
+        });
+    }
+    pub(super) fn like_station(&mut self, urn: &str, on: bool) {
+        if self.busy.station {
+            return;
+        }
+        let urn = urn.to_owned();
+        self.busy.station = self.with_session(move |mut s| {
+            let result = s.like_station(&urn, on);
+            Event::StationLiked(urn, on, result, s)
+        });
+    }
     /// `what`: nothing for the profile itself, or a shelf, with the address of its next page.
     pub(super) fn ask_profile(
         &mut self,
