@@ -17,7 +17,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Listen together: one common queue for up to eight people, invitations from the app, by code or from Discord.
 - Media keys, also while minimized. Pause twice: next track.
 - Three glass themes, or your own color, gradient and RGB flow. A menu you can rearrange.
-- Discord status, off until the listener says yes, with a second button of your own.
+- Discord status, off until the listener says yes.
 - Updates itself with one signed file, without stopping the music.
 - Everyone signs in with their own SoundCloud account and an invitation. The owner manages invitations in the app.
 - English and Russian.

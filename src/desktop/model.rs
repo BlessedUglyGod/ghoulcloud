@@ -226,14 +226,9 @@ impl App {
             palette(self.state.theme)
         }
     }
-    /// Tells the card about new settings, but not about half-typed ones.
-    fn tell_discord(&mut self, ctx: &egui::Context) {
-        let typing = ctx.memory(|m| {
-            m.focused().is_some_and(|f| {
-                ["discord-label", "discord-link"].iter().any(|i| f == egui::Id::new(i))
-            })
-        });
-        if !typing && self.told != self.state.discord {
+    /// Tells the card about new settings.
+    fn tell_discord(&mut self) {
+        if self.told != self.state.discord {
             self.told = self.state.discord.clone();
             self.discord
                 .set(self.told.clone(), self.state.lang == Language::Russian);

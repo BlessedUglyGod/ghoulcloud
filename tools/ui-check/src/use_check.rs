@@ -577,27 +577,6 @@ fn discord_question(d: &mut Desk) {
     d.tap(d.text_bounds(tr(l, "Show", "Показывать")).center());
     assert!(d.app.state.discord.enabled);
 }
-fn own_discord_button(d: &mut Desk) {
-    d.app.state.discord.enabled = true;
-    d.app.state.discord.asked = true;
-    d.key(Key::Num6);
-    d.settle();
-    let put = |d: &mut Desk, id: &'static str, text: &str| {
-        d.ctx.memory_mut(|m| m.request_focus(egui::Id::new(id)));
-        d.settle();
-        d.tick(0.1, vec![Input::Text(text.into())]);
-    };
-    put(d, "discord-label", &"Ы".repeat(40));
-    assert_eq!(d.app.state.discord.label.chars().count(), 32);
-    put(d, "discord-link", "https://a.example/x");
-    assert_eq!(d.app.told.link, "", "a half-typed link stays here");
-    d.ctx
-        .memory_mut(|m| m.surrender_focus(egui::Id::new("discord-link")));
-    d.settle();
-    d.settle();
-    assert_eq!(d.app.told.link, "https://a.example/x");
-    assert_eq!(d.app.told, d.app.state.discord);
-}
 /// Presses a button of the middle page by its words.
 fn press(d: &mut Desk, en: &'static str, ru: &'static str) {
     let l = d.app.state.lang;
@@ -852,11 +831,10 @@ pub(super) fn run() {
             account(&mut new());
             colors(&mut new());
             discord_question(&mut new());
-            own_discord_button(&mut new());
             updates(&mut new());
             together(&mut new());
             invitations(&mut new());
-            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, own Discord button, updates, listening together, invitations for the owner only", size.0, size.1);
+            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, invitations for the owner only", size.0, size.1);
         }
     }
 }

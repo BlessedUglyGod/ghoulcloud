@@ -9,7 +9,7 @@ const TRACKS = 400;
 const GONE = 75_000;
 const HOLD = 40_000;
 /** Everybody needs a moment to load before the first sound. */
-const LEAD = 1200;
+const LEAD = 1500;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const text = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');

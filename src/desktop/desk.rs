@@ -11,7 +11,7 @@ const KEYS: [egui::Key; 6] = [
     egui::Key::Num5,
     egui::Key::Num6,
 ];
-const FIELDS: [&str; 13] = [
+const FIELDS: [&str; 11] = [
     "invite-label",
     "invite-edit",
     "invite",
@@ -23,8 +23,6 @@ const FIELDS: [&str; 13] = [
     "client-id",
     "client-secret",
     "room-code",
-    "discord-label",
-    "discord-link",
 ];
 /// Every measure of the layout in one place, for the window and for the UI check.
 #[derive(Clone, Copy)]
@@ -226,7 +224,7 @@ impl App {
         let (now, seen, focused) =
             ctx.input(|i| (i.time, i.viewport().minimized != Some(true), i.focused));
         let p = self.palette(now);
-        self.tell_discord(ctx);
+        self.tell_discord();
         if self.state.paint.moves() && seen {
             // Slow color needs few frames: fewer still when nobody works in this window.
             let calm = self.state.reduced_motion || !focused;

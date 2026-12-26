@@ -96,6 +96,7 @@ impl Discord {
         Teller(self.tx.clone())
     }
     pub(super) fn set(&self, prefs: Prefs, russian: bool) {
+        super::invite_link::register(prefs.enabled);
         let _ = self.tx.send(Msg::Prefs(prefs, russian));
     }
     pub(super) fn link(&self) -> Link {

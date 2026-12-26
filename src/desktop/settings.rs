@@ -553,61 +553,16 @@ impl App {
                 ui,
                 tr(
                     l,
-                    "The first button of the card leads to the GhoulCloud page. The second one is yours. Discord shows them to other people only, not to you. While you listen together the card invites instead.",
-                    "Первая кнопка карточки ведёт на страницу GhoulCloud. Вторая твоя. Discord показывает их только другим людям, себе ты их не увидишь. Пока открыт общий сеанс, вместо кнопок приглашение.",
+                    "The button of the card leads to the GhoulCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead.",
+                    "Кнопка карточки ведёт на страницу GhoulCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение.",
                 ),
                 14.,
                 p.soft,
             );
-            let w = (ui.available_width() - 128.).clamp(120., 460.);
-            line(
-                ui,
-                p,
-                tr(l, "Button text", "Текст кнопки"),
-                |ui| {
-                    let hint = tr(l, "Up to 32 characters", "До 32 символов");
-                    if field(ui, "discord-label", &mut next.label, hint, p, w, false).changed() {
-                        next.label = next
-                            .label
-                            .chars()
-                            .take(ghoulcloud::presence::LABEL)
-                            .collect();
-                    }
-                },
-            );
-            line(
-                ui,
-                p,
-                tr(l, "Button link", "Ссылка кнопки"),
-                |ui| {
-                    field(ui, "discord-link", &mut next.link, "https://", p, w, false);
-                },
-            );
-            if !next.link.trim().is_empty() && next.link().is_none() {
-                label(
-                    ui,
-                    tr(
-                        l,
-                        "The link must be a full https:// address.",
-                        "Нужен полный адрес, начиная с https://.",
-                    ),
-                    13.5,
-                    p.accent,
-                );
-            }
         });
         if next != self.state.discord {
             next.asked = true;
             self.state.discord = next;
-            self.dirty = true;
-        }
-        // Typing is saved once, when the field is left.
-        let typing = ui.memory(|m| {
-            ["discord-label", "discord-link"]
-                .iter()
-                .any(|i| m.focused() == Some(egui::Id::new(i)))
-        });
-        if self.dirty && !typing && !ui.input(|i| i.pointer.any_down()) {
             self.save();
         }
     }

@@ -188,7 +188,6 @@ pub enum Act {
 }
 /// Keeps one listener in step. A stream needs a moment to load, so it aims a little ahead, and it
 /// forgives small differences: every correction is audible.
-#[derive(Default)]
 pub struct Follower {
     turn: Option<u64>,
     jump: u64,
@@ -199,7 +198,21 @@ pub struct Follower {
     lag: Duration,
     fixes: u32,
 }
-const APART: u64 = 1500;
+const APART: u64 = 700;
+impl Default for Follower {
+    fn default() -> Self {
+        Self {
+            turn: None,
+            jump: 0,
+            told: false,
+            ordered: None,
+            waits: false,
+            // What a stream usually takes, until the first one tells.
+            lag: Duration::from_millis(1200),
+            fixes: 0,
+        }
+    }
+}
 impl Follower {
     fn order(&mut self, now: Instant) {
         self.ordered = Some(now);
@@ -230,6 +243,10 @@ impl Follower {
             self.waits = false;
         }
         if self.turn != Some(room.turn) {
+            // Loads fast here: wait, so that nobody is ahead of the others.
+            if c.playing && server + (self.lag.as_millis() as u64) < c.since {
+                return None;
+            }
             self.turn = Some(room.turn);
             self.jump = room.jump;
             self.told = false;
@@ -337,7 +354,7 @@ mod tests {
         assert_eq!(
             load,
             Some(Act::Load {
-                at: ms(30_000),
+                at: ms(31_200),
                 play: true
             })
         );
@@ -349,11 +366,26 @@ mod tests {
         };
         assert_eq!(f.step(&r, loading, 32_000, t + ms(1000)), None);
         let a = f.step(&r, deck(true, 30_000), 33_000, t + ms(2100));
-        assert_eq!(a, Some(Act::Seek { at: ms(33_050) }));
+        assert_eq!(a, Some(Act::Seek { at: ms(33_650) }));
         assert_eq!(
-            f.step(&r, deck(true, 33_050), 34_100, t + ms(3200)),
+            f.step(&r, deck(true, 33_650), 34_100, t + ms(3200)),
             None,
-            "one second apart is fine"
+            "half a second apart is fine"
+        );
+    }
+    #[test]
+    fn nobody_starts_ahead() {
+        let t = Instant::now();
+        let mut f = Follower::default();
+        let r = room(1, true, 0, 3000);
+        assert_eq!(f.step(&r, DeckNow::default(), 1000, t), None);
+        let a = f.step(&r, DeckNow::default(), 1900, t + ms(900));
+        assert_eq!(
+            a,
+            Some(Act::Load {
+                at: ms(100),
+                play: true
+            })
         );
     }
     #[test]

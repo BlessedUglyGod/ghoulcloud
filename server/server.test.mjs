@@ -299,7 +299,7 @@ test('together: one queue, one clock, both change it', async (t) => {
   r = (await a('remove', { key: r.queue[0].key })).room;
   assert.deepEqual(r.queue.map((i) => i.track?.title), ['Song 2'], 'the block goes as a whole');
   // Pause keeps the place, play goes on from it.
-  s.later(11_200);
+  s.later(11_500);
   r = (await b('playing', { on: false })).room;
   assert.deepEqual([r.now.playing, r.now.at], [false, 10_000]);
   s.later(5000);

@@ -134,7 +134,7 @@ impl Worker {
         loop {
             self.listen();
             let wait = match (&self.view.room, self.again) {
-                (Some(_), _) => Duration::from_millis(300),
+                (Some(_), _) => Duration::from_millis(100),
                 (None, Some(t)) => t.saturating_duration_since(Instant::now()),
                 (None, None) => Duration::from_secs(3600),
             };

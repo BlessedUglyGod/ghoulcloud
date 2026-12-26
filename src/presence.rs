@@ -17,7 +17,7 @@ pub const APP_ID: &str = match option_env!("GHOULCLOUD_DISCORD_APP") {
     None => "",
 };
 
-/// Where the first button of every card leads: the page people get the app from.
+/// Where the button of every card leads: the page people get the app from.
 pub const PAGE: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud";
 
 /// Off until the listener turns it on. No Discord account data or token is ever stored.
@@ -27,9 +27,6 @@ pub struct Prefs {
     pub enabled: bool,
     /// Off: friends see that GhoulCloud plays, without the title and artist.
     pub share_track: bool,
-    /// The listener's own second button. Empty: only the first one. Discord takes no more than two.
-    pub link: String,
-    pub label: String,
     /// The one question, whether to show the card, was answered.
     pub asked: bool,
 }
@@ -38,27 +35,10 @@ impl Default for Prefs {
         Self {
             enabled: false,
             share_track: true,
-            link: String::new(),
-            label: String::new(),
             asked: false,
         }
     }
 }
-impl Prefs {
-    pub fn link(&self) -> Option<String> {
-        let url = url::Url::parse(self.link.trim()).ok()?;
-        (url.scheme() == "https"
-            && url.host_str().is_some_and(|h| h.contains('.'))
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.as_str().len() <= 512)
-            .then(|| url.to_string())
-    }
-}
-
-/// Characters on a button.
-pub const LABEL: usize = 32;
-
 /// What the deck is really playing. Paused or stopped is `None` for the service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playing {
@@ -93,7 +73,7 @@ pub struct Room {
 /// Places in a session, as the server has it.
 const PLACES: usize = 8;
 /// Discord refuses invitations and buttons on one card. While a session is open the invitation
-/// goes first, and the two links move to the lines and the cover.
+/// goes first, and the link moves to the title and the cover.
 pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian: bool) -> Value {
     let mut a = match now {
         Some(n) => activity(n, prefs, russian),
@@ -116,9 +96,6 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
     }
     a["details_url"] = json!(PAGE);
     a["assets"]["large_url"] = json!(PAGE);
-    if let (Some(url), true) = (prefs.link(), a.get("state").is_some()) {
-        a["state_url"] = json!(url);
-    }
     // The label of the group must not give the code away.
     use sha2::Digest;
     let id: String = sha2::Sha256::digest(&room.code)[..12]
@@ -172,19 +149,12 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
             a["assets"]["large_image"] = json!(url.as_str());
         }
     }
-    let word = |ru: &str, en: &str| if russian { ru } else { en }.to_owned();
-    let mut buttons =
-        vec![json!({ "label": word("Скачать GhoulCloud", "Get GhoulCloud"), "url": PAGE })];
-    if let Some(url) = prefs.link() {
-        let own: String = prefs.label.trim().chars().take(LABEL).collect();
-        let label = if own.is_empty() {
-            word("Открыть ссылку", "Open link")
-        } else {
-            own
-        };
-        buttons.push(json!({ "label": label, "url": url }));
-    }
-    a["buttons"] = json!(buttons);
+    let label = if russian {
+        "Скачать GhoulCloud"
+    } else {
+        "Get GhoulCloud"
+    };
+    a["buttons"] = json!([{ "label": label, "url": PAGE }]);
     a
 }
 pub fn set_activity(pid: u32, nonce: u64, activity: Option<&Value>) -> Value {
@@ -275,22 +245,16 @@ mod tests {
             code: "ABCDEFGH".into(),
             members: 2,
         };
-        let mut p = Prefs {
-            link: "https://a.example/x".into(),
-            ..Prefs::default()
-        };
+        let mut p = Prefs::default();
         let a = room_activity(Some(&song()), &room, &p, true);
         assert!(a.get("buttons").is_none(), "Discord refuses both");
         assert_eq!(a["secrets"]["join"], "ABCDEFGH");
         assert_eq!(a["party"]["size"], json!([2, 8]));
         assert!(!a["party"].to_string().contains("ABCDEFGH"));
-        assert_eq!(
-            (&a["details_url"], &a["state_url"]),
-            (&json!(PAGE), &json!("https://a.example/x"))
-        );
+        assert_eq!(a["details_url"], PAGE);
         p.share_track = false;
         let a = room_activity(Some(&song()), &room, &p, true);
-        assert!(!a.to_string().contains("Night bus") && a.get("state_url").is_none());
+        assert!(!a.to_string().contains("Night bus"));
         let a = room_activity(None, &room, &p, false);
         assert_eq!(a["details"], "Listening together");
     }
@@ -321,31 +285,11 @@ mod tests {
         }
     }
     #[test]
-    fn only_official_https_artwork_and_links() {
+    fn only_official_https_artwork() {
         let mut now = song();
         now.cover_url = Some("file:///C:/me/cover.png".into());
         let a = activity(&now, &Prefs::default(), false);
         assert_eq!(a["assets"]["large_image"], "ghoulcloud");
-        let mut p = Prefs::default();
-        for bad in [
-            "",
-            "http://a.example/x",
-            "javascript:1",
-            "https://u:p@a.example/",
-            "https://localhost/",
-        ] {
-            p.link = bad.into();
-            assert!(p.link().is_none(), "{bad}");
-        }
-        p.link = "https://a.example/ghoulcloud".into();
-        let a = activity(&now, &p, true);
-        assert_eq!(a["buttons"][0]["url"], PAGE, "the first one never changes");
-        assert_eq!(a["buttons"][1]["url"], "https://a.example/ghoulcloud");
-        assert_eq!(a["buttons"][1]["label"], "Открыть ссылку");
-        p.label = format!("  {}", "Ы".repeat(50));
-        let a = activity(&now, &p, true);
-        assert_eq!(a["buttons"][1]["label"], "Ы".repeat(LABEL));
-        assert_eq!(a["buttons"].as_array().unwrap().len(), 2);
     }
     #[test]
     fn unknown_length_and_short_or_long_words() {
@@ -382,11 +326,11 @@ mod tests {
     #[test]
     fn one_application_for_everybody() {
         let old: Prefs =
-            serde_json::from_str(r#"{"enabled":true,"share_track":true,"app_id":"1","link":""}"#)
+            serde_json::from_str(r#"{"enabled":true,"share_track":true,"app_id":"1","link":"https://a.example/","label":"x"}"#)
                 .unwrap();
         assert!(
             old.enabled,
-            "0.7.0 settings load, a typed number no longer matters"
+            "older settings load, a number or a button of one's own no longer matters"
         );
         assert!(!Prefs::default().enabled && !Prefs::default().asked);
     }

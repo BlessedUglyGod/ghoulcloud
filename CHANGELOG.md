@@ -8,7 +8,8 @@ Newest first. The source is public since 0.8.0, older versions are listed for hi
 - Three ways in: call somebody from the list of people in GhoulCloud, send a code, or invite from Discord with + in a chat. Joining in Discord connects in the app itself and starts it when it is closed.
 - The list shows only people who agreed to be seen.
 - Everybody hears the tracks from SoundCloud with their own sign-in. Sound never goes through the server. Files from the PC cannot be shared.
-- While a session is open the Discord card carries the invitation instead of the two buttons: Discord does not take both. The links move to the title, the artist line and the cover.
+- While a session is open the Discord card carries the invitation instead of the button: Discord does not take both. The link moves to the title and the cover.
+- The second, own button of the Discord card is gone. The one to the GhoulCloud page stays.
 
 ## 0.8.1 · 2026-12-26 · Updates, Discord buttons
 - Updates by itself: finds a new version, fetches one file, checks its signature and puts it in place while the music plays. It runs from the next start, or at once with Restart now. Can be switched off in Settings.
