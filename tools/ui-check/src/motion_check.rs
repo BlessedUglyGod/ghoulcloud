@@ -145,6 +145,18 @@ impl<'a> Desk<'a> {
             .unwrap_or_else(|| panic!("no control named {word:?}"))
             .1
     }
+    /// The upper or the lower one of two with the same name.
+    pub fn named_in(&self, word: &str, lower: bool) -> Rect {
+        let mut all: Vec<Rect> = self
+            .names
+            .iter()
+            .filter(|(n, _)| n == word)
+            .map(|n| n.1)
+            .collect();
+        all.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        let one = if lower { all.last() } else { all.first() };
+        *one.unwrap_or_else(|| panic!("no control named {word:?}"))
+    }
     pub fn named(&self, word: &str) -> Rect {
         self.names
             .iter()

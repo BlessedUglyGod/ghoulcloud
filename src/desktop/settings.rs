@@ -364,7 +364,8 @@ impl App {
                 }
             });
             self.paint_lines(ui, p);
-            self.mark_lines(ui, p);
+            self.mark_lines(ui, p, false);
+            self.mark_lines(ui, p, true);
             line(ui, p, tr(l, "Language", "Язык"), |ui| {
                 for (t, n) in [
                     (Language::English, "English"),
@@ -429,38 +430,63 @@ impl App {
         });
         self.catalog_card(ui, p);
     }
-    /// What a press leaves behind: the paw, letters, or a picture from this PC.
-    fn mark_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
+    /// What a press leaves behind, or the picture of the program (`icon`).
+    fn mark_lines(&mut self, ui: &mut egui::Ui, p: Palette, icon: bool) {
         use ghoulcloud::mark::{Hand, Kind, Mark};
         let l = self.state.lang;
-        let mut next = self.state.mark.clone();
-        line(ui, p, tr(l, "Print", "След"), |ui| {
+        let now = if icon {
+            &self.state.icon
+        } else {
+            &self.state.mark
+        };
+        let mut next = now.clone();
+        let name = if icon {
+            tr(l, "App icon", "Иконка")
+        } else {
+            tr(l, "Print", "След")
+        };
+        line(ui, p, name, |ui| {
             for (k, n) in [
                 (Kind::Paw, tr(l, "Paw", "Лапа")),
+                (Kind::Cloud, tr(l, "Cloud", "Облако")),
                 (Kind::Letters, tr(l, "Letters", "Буквы")),
                 (Kind::Picture, tr(l, "My picture", "Своя картинка")),
             ] {
                 if button(ui, n, p, next.kind == k).clicked() {
                     // The first time there is nothing to show yet, later a second press changes it.
                     if k == Kind::Picture && (next.picture == 0 || next.kind == k) {
-                        self.pick_mark();
+                        self.pick_mark(icon);
                     } else {
                         next.kind = k;
                     }
                 }
             }
             let (r, _) = ui.allocate_exact_size(egui::vec2(64., 52.), Sense::hover());
-            ui.painter().add(motion::print(r.center(), 44., 0., 1., p));
+            if !icon {
+                ui.painter().add(motion::print(r.center(), 44., 0., 1., p));
+            } else if let Some(view) = &self.icon_view {
+                let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.));
+                let place = Rect::from_center_size(r.center(), Vec2::splat(46.));
+                ui.painter().image(view.id(), place, whole, C::WHITE);
+            }
+            if icon {
+                let name = tr(l, "Shortcut on the desktop", "Ярлык на рабочий стол");
+                if button(ui, name, p, false).clicked() {
+                    self.make_shortcut();
+                }
+            }
         });
         if next.kind == Kind::Letters {
             line(ui, p, tr(l, "Characters", "Знаки"), |ui| {
                 let hint = tr(l, "Up to three", "До трёх знаков");
-                field(ui, "mark-letters", &mut next.letters, hint, p, 150., false);
+                let id = if icon { "icon-letters" } else { "mark-letters" };
+                field(ui, id, &mut next.letters, hint, p, 150., false);
                 if next.letters.chars().count() > Mark::MOST {
                     next.letters = next.shown();
                 }
                 let name = tr(l, "Only the edge", "Только контур");
-                if switch(ui, "mark-hollow", name, next.hollow, p) {
+                let hollow = if icon { "icon-hollow" } else { "mark-hollow" };
+                if switch(ui, hollow, name, next.hollow, p) {
                     next.hollow = !next.hollow;
                 }
             });
@@ -478,8 +504,13 @@ impl App {
                 }
             });
         }
-        if next != self.state.mark {
-            self.state.mark = next;
+        let now = if icon {
+            &mut self.state.icon
+        } else {
+            &mut self.state.mark
+        };
+        if next != *now {
+            *now = next;
             self.save();
         }
     }

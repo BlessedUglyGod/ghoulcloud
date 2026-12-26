@@ -205,6 +205,9 @@ struct App {
     word: Option<String>,
     /// The mark the glass knows.
     told_mark: ghoulcloud::mark::Mark,
+    /// The same for the picture of the window. None: Windows was not told yet.
+    told_icon: Option<ghoulcloud::mark::Mark>,
+    icon_view: Option<egui::TextureHandle>,
     update: Option<Result<Option<String>, String>>,
     visits: HashMap<String, profile_page::Visit>,
     social: social::Social,
@@ -248,6 +251,8 @@ impl App {
             told: state.discord.clone(),
             word: None,
             told_mark: Default::default(),
+            told_icon: None,
+            icon_view: None,
             update: None,
             state,
             path,

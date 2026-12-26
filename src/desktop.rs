@@ -286,7 +286,8 @@ pub fn run(resumed: bool, code: Option<String>) -> eframe::Result<()> {
             .with_title(TITLE)
             .with_active(!quiet)
             .with_maximized(large)
-            .with_icon(native_icon()),
+            // An empty one keeps eframe from putting its own over ours, see follow_icon.
+            .with_icon(egui::IconData::default()),
         // On a desktop nobody sees, a swap would wait for the screen.
         vsync: !cfg!(feature = "puppet"),
         ..Default::default()

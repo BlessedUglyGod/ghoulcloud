@@ -12,7 +12,8 @@ const KEYS: [egui::Key; 7] = [
     egui::Key::Num6,
     egui::Key::Num7,
 ];
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 15] = [
+    "icon-letters",
     "discord-word",
     "mark-letters",
     "comment",

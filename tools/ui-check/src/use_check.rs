@@ -564,10 +564,26 @@ fn own_mark(d: &mut Desk) {
     let l = d.app.state.lang;
     d.key(Key::Num7);
     d.settle();
-    press(d, "My picture", "Своя картинка");
-    assert_eq!(last(d), "pick mark");
+    // The first of the two rows is for the prints, the second one for the icon.
+    let row = |d: &mut Desk, icon: bool, en: &'static str, ru: &'static str| {
+        let word = tr(l, en, ru);
+        let r = d.named_in(word, icon);
+        d.tap(r.center());
+        d.settle();
+    };
+    row(d, false, "My picture", "Своя картинка");
+    assert_eq!(last(d), "pick false");
+    row(d, true, "My picture", "Своя картинка");
+    assert_eq!(last(d), "pick true");
+    row(d, true, "Cloud", "Облако");
+    assert_eq!(
+        (d.app.state.icon.kind, d.app.state.mark.kind),
+        (Kind::Cloud, Kind::Paw)
+    );
+    row(d, true, "Shortcut on the desktop", "Ярлык на рабочий стол");
+    assert_eq!(last(d), "shortcut");
     assert_eq!(d.app.state.mark.kind, Kind::Paw, "nothing was picked yet");
-    press(d, "Letters", "Буквы");
+    row(d, false, "Letters", "Буквы");
     assert_eq!(d.app.state.mark.kind, Kind::Letters);
     press(d, "Poster", "Плакат");
     press(d, "Only the edge", "Только контур");
@@ -584,7 +600,8 @@ fn own_mark(d: &mut Desk) {
     );
     d.key(Key::Escape);
     d.settle();
-    press(d, "Paw", "Лапа");
+    row(d, false, "Paw", "Лапа");
+    d.app.state.icon = Default::default();
     d.app.state.mark = Default::default();
     // The word for Discord is told to friends when it is finished.
     d.app.state.discord.enabled = true;

@@ -2,6 +2,12 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.16.0 · 2026-12-27 · Your own icon
+- The icon in the title bar, on the taskbar and in Alt+Tab can be the paw, a plain cloud, up to three letters or digits, or your own picture.
+- A button puts a shortcut with that icon on the desktop. The program file keeps its own picture: Windows reads that one from the file, and every update replaces the file.
+- The paw prints can be clouds as well.
+- A quick move of the mouse with a press no longer drags the page along.
+
 ## 0.15.0 · 2026-12-27 · NullCloud
 - The app is called NullCloud now. Sign-in, settings, saved tracks and updates stay: only the name people see has changed.
 - Discord: the first word of the card can be your own. SoundCloud and spellings close to it are refused.

@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "ghoulcloud"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "ab_glyph",
  "base64 0.22.1",

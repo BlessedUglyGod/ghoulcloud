@@ -344,6 +344,7 @@ impl eframe::App for App {
         }
         self.follow_deck();
         self.follow_mark(ctx);
+        self.follow_icon(ctx);
         self.follow_party(ctx);
         let (now, seen) = ctx.input(|i| (i.time, i.viewport().minimized != Some(true)));
         self.show_wanted(now);

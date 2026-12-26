@@ -3,7 +3,30 @@ use super::*;
 use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use ghoulcloud::mark::{self, Hand, Kind, Mark, FLAT, SPAN};
 
-const PICTURE: &str = "mark.png";
+use windows::{
+    core::{w, Interface, HSTRING, PCWSTR},
+    Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED,
+        },
+        UI::{
+            Shell::{
+                FOLDERID_Desktop, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT,
+            },
+            WindowsAndMessaging::*,
+        },
+    },
+};
+
+const fn file(icon: bool) -> &'static str {
+    if icon {
+        "icon.png"
+    } else {
+        "mark.png"
+    }
+}
 
 fn windows(name: &str) -> Option<FontArc> {
     let data = std::fs::read(std::path::Path::new("C:/Windows/Fonts").join(name)).ok()?;
@@ -86,7 +109,7 @@ fn letters(text: &str, hand: Hand) -> Option<Vec<u8>> {
     }
     Some(flat)
 }
-fn decode(path: &std::path::Path) -> Option<image::RgbaImage> {
+fn decode(path: &std::path::Path, size: u32) -> Option<image::RgbaImage> {
     let mut reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
@@ -96,7 +119,6 @@ fn decode(path: &std::path::Path) -> Option<image::RgbaImage> {
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
-    let size = (FLAT as f32 / SPAN) as u32;
     let small = reader
         .decode()
         .ok()?
@@ -104,7 +126,7 @@ fn decode(path: &std::path::Path) -> Option<image::RgbaImage> {
     Some(small.to_rgba8())
 }
 fn picture(path: &std::path::Path) -> Option<Vec<u8>> {
-    let img = decode(path)?;
+    let img = decode(path, (FLAT as f32 / SPAN) as u32)?;
     let (w, h) = img.dimensions();
     // Without holes of its own the picture gets round corners.
     let whole = img.pixels().all(|p| p.0[3] > 250);
@@ -122,6 +144,12 @@ fn picture(path: &std::path::Path) -> Option<Vec<u8>> {
     }
     Some(flat)
 }
+fn png(img: &image::RgbaImage, n: u32) -> Option<Vec<u8>> {
+    let small = image::imageops::resize(img, n, n, image::imageops::FilterType::Lanczos3);
+    let mut out = std::io::Cursor::new(vec![]);
+    small.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
 impl App {
     /// The window and the glass learn about another mark, and draw the paw when it cannot be made.
     pub(super) fn follow_mark(&mut self, ctx: &egui::Context) {
@@ -132,27 +160,169 @@ impl App {
         let m = &self.told_mark;
         let flat = match m.kind {
             Kind::Paw => None,
+            Kind::Cloud => Some(mark::cloud()),
             Kind::Letters => letters(&m.shown(), m.hand),
-            Kind::Picture => picture(&self.path.with_file_name(PICTURE)),
+            Kind::Picture => picture(&self.path.with_file_name(file(false))),
         };
         let colored = m.kind == Kind::Picture;
         let shape = flat.map(|f| mark::cut(&f, m.hollow && !colored, colored));
         plain_mark(ctx, shape.as_ref());
         lens::mark(shape);
     }
+    /// The picture of the program as it is chosen now.
+    fn icon_now(&self) -> image::RgbaImage {
+        let m = &self.state.icon;
+        let flat = match m.kind {
+            Kind::Paw => None,
+            Kind::Cloud => Some(mark::cloud()),
+            Kind::Letters => letters(&m.shown(), m.hand),
+            Kind::Picture => None,
+        };
+        let size = mark::ICON as u32;
+        if let Some(flat) = flat {
+            let made = mark::icon(&mark::cut(&flat, m.hollow, false));
+            if let Some(img) = image::RgbaImage::from_raw(size, size, made) {
+                return img;
+            }
+        }
+        if m.kind == Kind::Picture {
+            if let Some(img) = decode(&self.path.with_file_name(file(true)), size) {
+                let mut whole = image::RgbaImage::new(size, size);
+                let (w, h) = img.dimensions();
+                image::imageops::overlay(
+                    &mut whole,
+                    &img,
+                    ((size - w) / 2) as i64,
+                    ((size - h) / 2) as i64,
+                );
+                return whole;
+            }
+        }
+        let own = native_icon();
+        image::RgbaImage::from_raw(own.width, own.height, own.rgba).unwrap_or_default()
+    }
+    /// The title bar, the taskbar and Alt+Tab show it at once.
+    pub(super) fn follow_icon(&mut self, ctx: &egui::Context) {
+        if self.told_icon.as_ref() == Some(&self.state.icon) {
+            return;
+        }
+        let first = self.told_icon.is_none();
+        self.told_icon = Some(self.state.icon.clone());
+        let img = self.icon_now();
+        // Twice as large as it is shown.
+        let small = image::imageops::resize(&img, 92, 92, image::imageops::FilterType::Lanczos3);
+        let view = egui::ColorImage::from_rgba_unmultiplied([92, 92], small.as_raw());
+        self.icon_view = Some(ctx.load_texture("icon", view, Default::default()));
+        let window = HWND(self.window as *mut _);
+        if self.window != 0 {
+            for (kind, side) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+                // Safe: the bytes live until the call is over, Windows makes its own copy.
+                unsafe {
+                    let n = GetSystemMetrics(side).max(16) as u32;
+                    let Some(png) = png(&img, n) else { continue };
+                    let made = CreateIconFromResourceEx(
+                        &png,
+                        true,
+                        0x0003_0000,
+                        n as i32,
+                        n as i32,
+                        LR_DEFAULTCOLOR,
+                    );
+                    if let Ok(icon) = made {
+                        let old = SendMessageW(
+                            window,
+                            WM_SETICON,
+                            WPARAM(kind as usize),
+                            LPARAM(icon.0 as isize),
+                        );
+                        if old.0 != 0 {
+                            let _ = DestroyIcon(HICON(old.0 as *mut _));
+                        }
+                    }
+                }
+            }
+        }
+        // A shortcut made here before follows. One the listener deleted does not come back.
+        if !first && self.shortcut().is_some_and(|p| p.exists()) {
+            let _ = self.write_shortcut();
+        }
+    }
+    fn shortcut(&self) -> Option<PathBuf> {
+        let desk = match api::other_profile() {
+            Some(test) => test,
+            None => unsafe {
+                let raw = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).ok()?;
+                let path = raw.to_string().ok();
+                windows::Win32::System::Com::CoTaskMemFree(Some(raw.0 as *const _));
+                PathBuf::from(path?)
+            },
+        };
+        Some(desk.join("NullCloud.lnk"))
+    }
+    fn write_shortcut(&self) -> Option<()> {
+        let img = self.icon_now();
+        let mut parts = vec![];
+        for n in [256, 64, 48, 32, 16] {
+            parts.push((n, png(&img, n)?));
+        }
+        // Explorer remembers pictures by the name of the file: another picture needs another name.
+        use sha2::Digest;
+        let sum = sha2::Sha256::digest(img.as_raw());
+        let name = format!(
+            "icon-{:02x}{:02x}{:02x}{:02x}.ico",
+            sum[0], sum[1], sum[2], sum[3]
+        );
+        let ico = self.path.with_file_name(name);
+        std::fs::write(&ico, mark::ico(&parts)).ok()?;
+        let exe = std::env::current_exe().ok()?;
+        let to = self.shortcut()?;
+        let text = |p: &std::path::Path| HSTRING::from(p.as_os_str());
+        // On a thread of its own: the window's thread belongs to another kind of COM.
+        thread::spawn(move || unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+            let done = (|| -> windows::core::Result<()> {
+                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                link.SetPath(&text(&exe))?;
+                if let Some(dir) = exe.parent() {
+                    link.SetWorkingDirectory(&text(dir))?;
+                }
+                link.SetIconLocation(&text(&ico), 0)?;
+                link.SetDescription(w!("NullCloud"))?;
+                let file: IPersistFile = link.cast()?;
+                file.Save(PCWSTR(text(&to).as_ptr()), true)
+            })();
+            CoUninitialize();
+            done.ok()
+        })
+        .join()
+        .ok()?
+    }
+    pub(super) fn make_shortcut(&mut self) {
+        if self.write_shortcut().is_some() {
+            self.say(
+                "The shortcut is on the desktop.",
+                "Ярлык лежит на рабочем столе.",
+            );
+        } else {
+            self.say(
+                "The shortcut could not be made.",
+                "Ярлык создать не получилось.",
+            );
+        }
+    }
     /// A copy goes next to the settings, so the original may be moved or deleted.
-    pub(super) fn pick_mark(&mut self) {
+    pub(super) fn pick_mark(&mut self, icon: bool) {
         if std::mem::replace(&mut self.importing, true) {
             return;
         }
         let tx = self.sender.clone();
-        let to = self.path.with_file_name(PICTURE);
+        let to = self.path.with_file_name(file(icon));
         thread::spawn(move || {
             let from = rfd::FileDialog::new()
                 .add_filter("PNG, JPG, WebP", &["png", "jpg", "jpeg", "webp"])
                 .pick_file();
             let done = from.map(|from| {
-                let img = decode(&from)?;
+                let img = decode(&from, 512)?;
                 let temp = to.with_extension("tmp");
                 img.save_with_format(&temp, image::ImageFormat::Png).ok()?;
                 std::fs::rename(&temp, &to).ok()
@@ -161,10 +331,15 @@ impl App {
                 app.importing = false;
                 match done {
                     Some(Some(())) => {
-                        app.state.mark = Mark {
+                        let mark = if icon {
+                            &mut app.state.icon
+                        } else {
+                            &mut app.state.mark
+                        };
+                        *mark = Mark {
                             kind: Kind::Picture,
-                            picture: app.state.mark.picture.wrapping_add(1),
-                            ..app.state.mark.clone()
+                            picture: mark.picture.wrapping_add(1),
+                            ..mark.clone()
                         };
                         app.save();
                     }

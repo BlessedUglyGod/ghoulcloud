@@ -325,8 +325,12 @@ impl App {
     fn more_account_playlists(&mut self) {}
     fn want_logo(&mut self) {}
     fn follow_mark(&mut self, _: &egui::Context) {}
-    fn pick_mark(&mut self) {
-        self.engine.did("pick mark");
+    fn follow_icon(&mut self, _: &egui::Context) {}
+    fn pick_mark(&mut self, icon: bool) {
+        self.engine.did(format!("pick {icon}"));
+    }
+    fn make_shortcut(&mut self) {
+        self.engine.did("shortcut");
     }
     fn import(&mut self) {
         self.engine.did("import");
