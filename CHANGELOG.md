@@ -2,6 +2,15 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.14.0 · 2026-12-26 · Feed, comments, real likes
+- Feed: new tracks and reposts of the people you follow. Home also shows what you heard last on SoundCloud itself.
+- Every track has a page: its comments, plays, likes and reposts. The name in the player leads there, the author's name leads to the profile.
+- The player draws the sound wave of the track. Comments come up over it at their moment, a switch on the track's page turns that off. A comment you write belongs to the moment you hear.
+- The heart next to a SoundCloud track is a real like now. Reposts and follows work as well. If SoundCloud refuses, the button goes back. What was kept in Favorites on this PC stays there.
+- The search also finds people and playlists. A SoundCloud link put into it opens the track, profile, playlist or station.
+- Emoji and rare alphabets in names are shown instead of boxes.
+- A comment asks SoundCloud once per track, and only after two seconds of listening.
+
 ## 0.13.0 · 2026-12-26 · Liquid glass
 - The glass is real now. The graphics card copies what lies behind each piece, blurs it and bends it at the round edges, with soft light where the edge turns. Panels, buttons, handles, menus and hints are made of it. No frames and no lines.
 - The page runs on under the player and can be seen through it. Lines dissolve at the top instead of being cut off.

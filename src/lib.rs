@@ -31,6 +31,23 @@ pub struct Track {
     #[serde(default)]
     pub cover_url: Option<String>,
     pub source: Source,
+    #[serde(default)]
+    pub facts: Facts,
+}
+/// What SoundCloud tells about a track besides its name. Nothing for files from this PC.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Facts {
+    /// The profile of the author.
+    pub author: Option<String>,
+    /// A picture of how loud it is, from start to end.
+    pub wave: Option<String>,
+    pub plays: Option<u64>,
+    pub likes: Option<u64>,
+    pub reposts: Option<u64>,
+    pub comments: Option<u64>,
+    /// Liked by the listener who asked.
+    pub liked: bool,
 }
 impl Track {
     /// Stored when a file names no artist. The window shows it in the chosen language.
@@ -48,6 +65,7 @@ impl Track {
             seconds: None,
             cover_url: None,
             source: Source::Local(path),
+            facts: Facts::default(),
         }
     }
 }
@@ -92,6 +110,8 @@ pub struct State {
     /// The black desk instead of `theme`. None: never chosen, see `black`.
     pub black: Option<bool>,
     pub updates_off: bool,
+    /// Comments of others stay on the page of the track and do not come up while it plays.
+    pub comments_off: bool,
     /// May others in GhoulCloud see the listener in the list. None: not asked yet.
     pub visible: Option<bool>,
     /// Catalog tracks saved here, and the account that saved each. The account is a one-way label.
@@ -110,6 +130,7 @@ pub struct State {
 #[serde(rename_all = "lowercase")]
 pub enum Nav {
     Home,
+    Feed,
     Favorites,
     Library,
     Together,
@@ -117,8 +138,9 @@ pub enum Nav {
     Settings,
 }
 impl Nav {
-    pub const DEFAULT: [Nav; 6] = [
+    pub const DEFAULT: [Nav; 7] = [
         Nav::Home,
+        Nav::Feed,
         Nav::Favorites,
         Nav::Library,
         Nav::Together,
@@ -154,6 +176,7 @@ impl Default for State {
             paint: paint::Paint::default(),
             black: None,
             updates_off: false,
+            comments_off: false,
             visible: None,
             owners: HashMap::new(),
             member: false,
@@ -296,7 +319,7 @@ impl State {
         }
     }
 
-    /// Always all five entries, each once, whatever the file says.
+    /// Always all entries, each once, whatever the file says.
     pub fn menu(&self) -> Vec<Nav> {
         let mut out: Vec<Nav> = vec![];
         for n in self.nav.iter().chain(&Nav::DEFAULT) {
@@ -540,6 +563,7 @@ mod tests {
             artist: "x".into(),
             seconds: None,
             cover_url: None,
+            facts: Facts::default(),
             source: Source::SoundCloud(format!("https://soundcloud.com/a/{n}")),
         };
         let mut s = State::default();
@@ -695,18 +719,22 @@ mod tests {
     fn menu_order_survives_restart_and_bad_files() {
         let mut s = State::default();
         assert_eq!(s.menu(), Nav::DEFAULT);
-        assert!(s.move_menu(5, 0));
+        assert!(s.move_menu(6, 0));
         assert!(!s.move_menu(0, 9));
         let saved = serde_json::to_string(&s).unwrap();
         let mut back: State = serde_json::from_str(&saved).unwrap();
         assert_eq!(back.menu()[0], Nav::Settings);
-        assert_eq!(back.menu().len(), 6);
-        assert!(back.move_menu(0, 5));
+        assert_eq!(back.menu().len(), 7);
+        assert!(back.move_menu(0, 6));
         assert!(back.nav.is_empty(), "the default order is not stored");
         let odd: State =
             serde_json::from_str(r#"{"nav":["library","podcasts","library",7]}"#).unwrap();
         assert_eq!(odd.menu()[..2], [Nav::Library, Nav::Home]);
-        assert_eq!(odd.menu().len(), 6);
+        assert_eq!(odd.menu().len(), 7);
+        // An order from before the feed existed: it comes last, the order stays.
+        let six = r#"{"nav":["library","home","favorites","together","account","settings"]}"#;
+        let old: State = serde_json::from_str(six).unwrap();
+        assert_eq!((old.menu()[0], old.menu()[6]), (Nav::Library, Nav::Feed));
     }
     #[test]
     fn library_from_042_loads_unchanged() {

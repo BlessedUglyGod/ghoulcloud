@@ -1,5 +1,6 @@
 //! One frame: take in what happened, then draw. Frames are requested only when something changes.
 use super::*;
+use ghoulcloud::catalog::Deed;
 /// How long a message stays above the player.
 const TOAST: f64 = 6.;
 impl App {
@@ -34,6 +35,7 @@ impl App {
         self.invites = None;
         self.invite_edit = None;
         self.visits.clear();
+        self.social = Default::default();
         self.stations.clear();
         self.station_wanted = None;
         self.station_trouble.clear();
@@ -54,7 +56,13 @@ impl App {
         self.rev += 1;
         if matches!(
             self.page,
-            Page::CloudPlaylist(_) | Page::Profile(_) | Page::ProfileList(..) | Page::Station(_)
+            Page::CloudPlaylist(_)
+                | Page::Profile(_)
+                | Page::ProfileList(..)
+                | Page::Station(_)
+                | Page::Feed
+                | Page::Track(_)
+                | Page::List(_)
         ) {
             self.jump(Page::CloudLibrary);
         }
@@ -131,6 +139,9 @@ impl App {
                                 "Лайки и плейлисты обновлены.",
                             );
                         }
+                        // Fresh news about likes is better than what was pressed here.
+                        let likes = |d: &Deed| matches!(d, Deed::Like(_));
+                        self.social.marks.retain(|d, _| !likes(d));
                         self.signed_in(session, data);
                     }
                     Err(e) => {
@@ -227,6 +238,7 @@ impl App {
                 }
             }
             Event::JoinRoom(code) => self.pending_join = Some(code),
+            Event::Then(work) => work(self),
             Event::Invites(result) => {
                 self.busy.invites = false;
                 match result {
@@ -329,6 +341,7 @@ impl eframe::App for App {
         self.follow_party(ctx);
         let (now, seen) = ctx.input(|i| (i.time, i.viewport().minimized != Some(true)));
         self.show_wanted(now);
+        self.listen_closely(seen);
 
         // The catalog answers while you type, half a second after the last letter.
         if let Some(at) = self.query_at {
@@ -380,6 +393,7 @@ impl eframe::App for App {
             || self.busy.profile
             || self.busy.station
             || self.busy.picks
+            || self.social.waiting > 0
             || self.importing
             || !self.cover_inflight.is_empty()
         {

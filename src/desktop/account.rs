@@ -194,6 +194,152 @@ impl App {
         });
         true
     }
+    /// Asks SoundCloud on a thread of its own. The answer goes on in the window.
+    fn ask<T: Send + 'static>(
+        &mut self,
+        question: impl FnOnce(&mut api::Session) -> T + Send + 'static,
+        then: impl FnOnce(&mut App, T) + Send + 'static,
+    ) {
+        let Some(mut session) = self.account.clone() else {
+            return;
+        };
+        let tx = self.sender.clone();
+        self.social.waiting += 1;
+        thread::spawn(move || {
+            let answer = question(&mut session);
+            let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
+                app.social.waiting = app.social.waiting.saturating_sub(1);
+                // Signed out in the meantime: nobody is there to be told.
+                if app.account.is_some() {
+                    app.account = Some(session);
+                    then(app, answer);
+                }
+            })));
+        });
+    }
+    pub(super) fn ask_feed(&mut self, more: bool) {
+        let next = self.social.feed_next.take().filter(|_| more);
+        self.ask(move |s| s.feed(next), move |a, r| a.feed_came(r, more));
+    }
+    pub(super) fn ask_heard(&mut self) {
+        self.ask(
+            |s| s.heard(),
+            |a, r| {
+                // Without it Home shows what was heard here.
+                if let Ok(rows) = r {
+                    a.social.heard = Arc::new(rows);
+                }
+            },
+        );
+    }
+    pub(super) fn ask_track(&mut self, id: &str) {
+        if self.social.waiting > 0 {
+            return;
+        }
+        let urn = id.trim_start_matches("sc:").to_owned();
+        self.ask(move |s| s.track(&urn), |a, r| a.track_came(r));
+    }
+    pub(super) fn ask_talk(&mut self, id: &str, more: bool) {
+        // A long evening passes many tracks: only the last ones keep their comments.
+        if self.social.talks.len() > 40 {
+            self.social.talks.retain(|k, _| k == id);
+        }
+        let talk = self.social.talks.entry(id.into()).or_default();
+        let next = talk.next.take().filter(|_| more);
+        let (id, urn) = (id.to_owned(), id.trim_start_matches("sc:").to_owned());
+        self.ask(
+            move |s| s.comments(&urn, next),
+            move |a, r| a.talk_came(id, r),
+        );
+    }
+    pub(super) fn send_comment(&mut self, id: &str, at: Option<u64>) {
+        let (id, urn) = (id.to_owned(), id.trim_start_matches("sc:").to_owned());
+        let text = self.social.draft.trim().to_owned();
+        self.ask(
+            move |s| s.write_comment(&urn, &text, at),
+            move |a, r| a.comment_sent(id, r),
+        );
+    }
+    /// Whom the listener follows ("followings") or what they reposted ("reposts"), once.
+    pub(super) fn ask_names(&mut self, what: &'static str) {
+        if !self.social.asked.insert(what) {
+            return;
+        }
+        self.ask(
+            move |s| match what {
+                "followings" => s.followings(),
+                _ => s.reposts(),
+            },
+            move |a, r| {
+                // Not known: the buttons offer to do it, and SoundCloud does nothing twice.
+                let names = r.unwrap_or_default();
+                match what {
+                    "followings" => a.social.follows = Some(names),
+                    _ => a.social.reposted = Some(names),
+                }
+            },
+        );
+    }
+    pub(super) fn do_deed(&mut self, deed: ghoulcloud::catalog::Deed, on: bool, t: Option<Track>) {
+        let what = deed.clone();
+        self.ask(
+            move |s| s.do_deed(&what, on),
+            move |a, r| a.deed_done(deed, on, t, r),
+        );
+    }
+    pub(super) fn ask_found(&mut self, what: social::Looking, query: &str) {
+        let (query, words_) = (query.to_owned(), query.to_owned());
+        if what == social::Looking::People {
+            self.ask(
+                move |s| s.find_people(&words_),
+                move |a, r| match r {
+                    Ok(rows) => a.social.people = (query, Arc::new(rows)),
+                    Err(e) => {
+                        a.social.people = (query, Arc::default());
+                        a.status = words(a.state.lang, &e);
+                    }
+                },
+            );
+        } else {
+            self.ask(
+                move |s| s.find_lists(&words_),
+                move |a, r| match r {
+                    Ok(rows) => a.social.lists = (query, Arc::new(rows)),
+                    Err(e) => {
+                        a.social.lists = (query, Arc::default());
+                        a.status = words(a.state.lang, &e);
+                    }
+                },
+            );
+        }
+    }
+    pub(super) fn ask_list(&mut self, urn: &str, more: bool) {
+        let open = self.social.open.entry(urn.into()).or_default();
+        let next = open.next.take().filter(|_| more);
+        let (urn, name) = (urn.to_owned(), urn.to_owned());
+        self.ask(
+            move |s| match next {
+                Some(next) => s.list_tracks(&name, Some(next)).map(|page| (None, page)),
+                None => s.list(&name).map(|(about, page)| (Some(about), page)),
+            },
+            move |a, r| a.list_came(urn, r),
+        );
+    }
+    pub(super) fn follow_link(&mut self, link: url::Url) {
+        self.ask(move |s| s.resolve(&link), |a, r| a.place_came(r));
+    }
+    pub(super) fn ask_wave(&mut self, id: &str, wave: &str) {
+        let (id, wave) = (id.to_owned(), wave.to_owned());
+        self.ask(
+            move |_| api::fetch_wave(&wave).ok(),
+            move |a, r| {
+                if a.social.waves.len() > 60 {
+                    a.social.waves.clear();
+                }
+                a.social.waves.insert(id, r.map(Arc::new));
+            },
+        );
+    }
     pub(super) fn ask_station(&mut self, urn: &str) {
         let urn = urn.to_owned();
         self.busy.station = self.with_session(move |mut s| {
@@ -222,7 +368,8 @@ impl App {
         }
         let urn = urn.to_owned();
         self.busy.station = self.with_session(move |mut s| {
-            let result = s.like_station(&urn, on);
+            let deed = ghoulcloud::catalog::Deed::LikeList(urn.clone());
+            let result = s.do_deed(&deed, on);
             Event::StationLiked(urn, on, result, s)
         });
     }

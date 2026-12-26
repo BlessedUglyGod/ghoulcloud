@@ -39,6 +39,8 @@ mod invite_link;
 mod invites;
 #[path = "desktop/lens.rs"]
 mod lens;
+#[path = "desktop/letters.rs"]
+mod letters;
 #[path = "desktop/live.rs"]
 mod live;
 #[path = "desktop/local_library.rs"]
@@ -66,6 +68,8 @@ mod settings;
 mod shell;
 #[path = "desktop/single_instance.rs"]
 mod single_instance;
+#[path = "desktop/social.rs"]
+mod social;
 #[path = "desktop/station_page.rs"]
 mod station_page;
 #[path = "desktop/tape.rs"]
@@ -83,6 +87,7 @@ mod updater;
 use discord::{Discord, Link};
 use glass::*;
 use icons::*;
+use letters::readable;
 use party::{Me, Party};
 pub use player::{self_test, stream_test};
 use player::{Deck, Engine, Note};

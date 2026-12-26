@@ -34,7 +34,7 @@ Listening together: while a session is open its queue and the profile names of i
 
 PC: the session encrypted by Windows, and title and link of catalog tracks the person saved. Likes and playlists live in memory.
 
-SoundCloud has no read-only permission, so an access token could in theory write. The app writes one thing: the like of a station, when the listener presses its heart.
+SoundCloud has no read-only permission, so an access token could in theory write. The app writes only what the listener presses: likes, reposts, follows and comments. All of it goes through `Session::change` in `src/api.rs`.
 
 ## Open points
 - SoundCloud publishes no approval step for this. Its guide describes custom players, its terms exclude an "on-demand listening service" and an app that replicates its overall experience. Where a small private player stands is SoundCloud's decision, and it can withdraw the key.

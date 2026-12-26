@@ -1,4 +1,4 @@
-//! Profiles on SoundCloud: the listener's own and other people's. Read only, kept in memory.
+//! Profiles on SoundCloud: the listener's own and other people's. Kept in memory.
 use super::*;
 use egui::{pos2, vec2, Align2};
 use ghoulcloud::catalog::{Profile, ProviderPlaylist, Sheet, Shelf};
@@ -31,7 +31,7 @@ impl Shelved {
         self.next = s.next;
     }
 }
-fn face(x: &Profile) -> Track {
+pub(super) fn face(x: &Profile) -> Track {
     Track {
         id: format!("user:{}", x.urn),
         title: x.name.clone(),
@@ -39,6 +39,7 @@ fn face(x: &Profile) -> Track {
         seconds: None,
         cover_url: x.avatar.clone(),
         source: Source::Demo,
+        facts: Default::default(),
     }
 }
 fn count(l: Language, n: Option<u64>, en: &str, ru: &str) -> Option<String> {
@@ -171,6 +172,8 @@ impl App {
                         ui.horizontal(|ui| {
                             if me {
                                 label(ui, tr(l, "This is you", "Это ты"), 14., p.soft);
+                            } else {
+                                self.follow_button(ui, p, urn);
                             }
                             self.call_button(ui, p, urn);
                             let number = urn.rsplit(':').next().unwrap_or_default();
@@ -192,6 +195,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             for (shelf, name) in [
                 (Shelf::Tracks, count(l, x.tracks, "Tracks", "Треки")),
+                (Shelf::Reposts, None),
                 (Shelf::Likes, None),
                 (Shelf::Playlists, None),
                 (
@@ -205,6 +209,7 @@ impl App {
             ] {
                 let plain = match shelf {
                     Shelf::Tracks => tr(l, "Tracks", "Треки"),
+                    Shelf::Reposts => tr(l, "Reposts", "Репосты"),
                     Shelf::Likes => tr(l, "Likes", "Лайки"),
                     Shelf::Playlists => tr(l, "Playlists", "Плейлисты"),
                     Shelf::Followers => tr(l, "Followers", "Подписчики"),
@@ -255,6 +260,7 @@ impl App {
                 seconds: None,
                 cover_url: None,
                 source: Source::Demo,
+                facts: Default::default(),
             };
             if self.line_row(ui, p, ("set", i), &cover, name, &about, false) {
                 self.back.push(self.page.clone());
@@ -262,14 +268,7 @@ impl App {
             }
         }
         for x in people.iter() {
-            let here = self.person_here(&x.urn).is_some();
-            let mut about = count(l, x.followers, "Followers", "Подписчики").unwrap_or_default();
-            if !x.place.is_empty() {
-                about = format!("{}   ·   {about}", x.place);
-            }
-            if self.line_row(ui, p, ("person", &x.urn), &face(x), &x.name, &about, here) {
-                self.visit(x);
-            }
+            self.person_line(ui, p, x);
         }
         if let Some(next) = more {
             let (end, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.), Sense::hover());
@@ -305,9 +304,20 @@ impl App {
         }
         self.rows(ui, p, &rows);
     }
+    pub(super) fn person_line(&mut self, ui: &mut egui::Ui, p: Palette, x: &Profile) {
+        let l = self.state.lang;
+        let here = self.person_here(&x.urn).is_some();
+        let mut about = count(l, x.followers, "Followers", "Подписчики").unwrap_or_default();
+        if !x.place.is_empty() {
+            about = format!("{}   ·   {about}", x.place);
+        }
+        if self.line_row(ui, p, ("person", &x.urn), &face(x), &x.name, &about, here) {
+            self.visit(x);
+        }
+    }
     /// A row with a picture and two lines. True when it was pressed.
     #[allow(clippy::too_many_arguments)]
-    fn line_row(
+    pub(super) fn line_row(
         &mut self,
         ui: &mut egui::Ui,
         p: Palette,

@@ -1,7 +1,7 @@
 //! For checks only (feature "puppet", never in a release): a script writes what to do into a folder,
 //! the real window does it and photographs itself. One command a line in `do.txt`:
 //! move X Y, left X Y, right X Y, down X Y, up X Y, gone, scroll DY, key NAME, text WORDS, size W H,
-//! rdown X Y, rup X Y, wait SECONDS, shot NAME, shaders, bench SECONDS, zoom N.
+//! rdown X Y, rup X Y, wait SECONDS, shot NAME, shaders, bench SECONDS, zoom N, get PATH (asks SoundCloud, the answer goes to get-N.txt).
 use super::*;
 use egui::{pos2, Event as Input, PointerButton, UserData, ViewportCommand};
 use std::{collections::VecDeque, sync::Mutex};
@@ -9,6 +9,8 @@ use std::{collections::VecDeque, sync::Mutex};
 static TODO: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static UNTIL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static AGAIN: AtomicBool = AtomicBool::new(false);
+/// A picture was asked for and has not come yet: it needs one more frame.
+static SHOT: AtomicBool = AtomicBool::new(false);
 /// As many frames as this PC can paint: until when, and how many there were.
 static BENCH: Mutex<Option<(std::time::Instant, u32)>> = Mutex::new(None);
 pub(super) fn shaders(gl: Option<&Arc<eframe::glow::Context>>) {
@@ -42,7 +44,7 @@ pub(super) fn listen(ctx: egui::Context) {
                 q.extend(text.lines().map(str::to_owned));
             }
         }
-        if TODO.lock().is_ok_and(|q| !q.is_empty()) {
+        if SHOT.load(Ordering::Relaxed) || TODO.lock().is_ok_and(|q| !q.is_empty()) {
             ctx.request_repaint();
         }
     });
@@ -64,6 +66,7 @@ pub(super) fn play(ctx: &egui::Context, raw: &mut egui::RawInput) {
         Input::Screenshot {
             user_data, image, ..
         } => {
+            SHOT.store(false, Ordering::Relaxed);
             let name = user_data
                 .data
                 .as_ref()
@@ -161,10 +164,17 @@ pub(super) fn play(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 rest.first().copied().unwrap_or("shot").to_owned(),
             )));
             *until = Some(std::time::Instant::now() + Duration::from_millis(60));
-            // The picture comes with the input of the next frame.
-            ctx.request_repaint_after(Duration::from_millis(30));
+            SHOT.store(true, Ordering::Relaxed);
         }
         "zoom" => ctx.set_zoom_factor(n(0)),
+        "get" => {
+            static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+            let n = COUNT.fetch_add(1, Ordering::Relaxed);
+            let text = api::look(rest.first().copied().unwrap_or_default());
+            if let Some(dir) = folder() {
+                let _ = std::fs::write(dir.join(format!("get-{n}.txt")), text);
+            }
+        }
         "shaders" => AGAIN.store(true, Ordering::Relaxed),
         _ => {}
     }

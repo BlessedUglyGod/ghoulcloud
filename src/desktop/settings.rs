@@ -108,8 +108,8 @@ impl App {
             ui,
             tr(
                 l,
-                "You sign in on SoundCloud's own page, so this app never sees your password. It reads your profile name, likes and playlists, and changes nothing.",
-                "Вход идёт на странице самого SoundCloud, пароль приложение не видит. Оно читает имя профиля, лайки и плейлисты и ничего не меняет.",
+                "You sign in on SoundCloud's own page, so this app never sees your password. It reads your profile, likes and playlists, and changes only what you press yourself: a like, a repost, a follow, a comment.",
+                "Вход идёт на странице самого SoundCloud, пароль приложение не видит. Оно читает профиль, лайки и плейлисты, а меняет только то, что ты нажмёшь сам: лайк, репост, подписку, комментарий.",
             ),
             15.,
             p.soft,
@@ -315,8 +315,8 @@ impl App {
             ui,
             tr(
                 l,
-                "Likes and playlists are kept only while the app is open. Windows encrypts the sign-in for this user. SoundCloud tracks play here from SoundCloud and are never saved. Tracks it does not give in full are not shown. The app changes one thing on SoundCloud: the like of a station, when you press its heart.",
-                "Лайки и плейлисты хранятся, только пока приложение открыто. Вход шифрует Windows для этого пользователя. Треки SoundCloud играют здесь прямо с SoundCloud и не сохраняются. Те, что он не даёт целиком, не показаны. Меняет приложение на SoundCloud только одно: лайк станции, когда ты сам нажмёшь её сердце.",
+                "Likes and playlists are kept only while the app is open. Windows encrypts the sign-in for this user. SoundCloud tracks play here from SoundCloud and are never saved. Tracks it does not give in full are not shown. On SoundCloud the app changes only what you press yourself: likes, reposts, follows and comments.",
+                "Лайки и плейлисты хранятся, только пока приложение открыто. Вход шифрует Windows для этого пользователя. Треки SoundCloud играют здесь прямо с SoundCloud и не сохраняются. Те, что он не даёт целиком, не показаны. На SoundCloud приложение меняет только то, что ты нажмёшь сам: лайки, репосты, подписки и комментарии.",
             ),
             13.5,
             p.soft,
@@ -405,7 +405,7 @@ impl App {
                     ),
                 ),
                 (
-                    "1–6",
+                    "1–7",
                     tr(l, "Menu entries, top to bottom", "Пункты меню сверху вниз"),
                 ),
             ] {

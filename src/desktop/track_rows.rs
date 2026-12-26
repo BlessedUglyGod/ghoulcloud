@@ -29,50 +29,43 @@ impl App {
             self.open_official(url);
         }
     }
-    fn cloud_liked(&self, id: &str) -> bool {
-        id.starts_with("sc:")
-            && self
-                .account_data
-                .as_ref()
-                .is_some_and(|d| d.likes.iter().any(|t| t.id == id))
-    }
-    /// A like that lives on SoundCloud is shown but not changed here: access is read only.
+    /// A heart for a SoundCloud track is a like on SoundCloud. Files from this PC, and what was
+    /// kept here before that was possible, have a heart of their own.
     pub(super) fn heart(&mut self, ui: &mut egui::Ui, r: Rect, t: &Track, p: Palette) {
         let l = self.state.lang;
         let here = self.state.liked.contains(&t.id);
-        if !here && self.cloud_liked(&t.id) {
-            icon(
-                ui.painter(),
-                Rect::from_center_size(r.center(), Vec2::splat(18.)),
-                Icon::HeartFull,
-                p.hot,
-            );
-            ui.interact(r, ui.id().with(("cloud-heart", &t.id)), Sense::hover())
-                .on_hover_text(tr(l, "Liked on SoundCloud", "Лайк на SoundCloud"));
+        let cloud = social::urn_of(t).filter(|_| self.account.is_some());
+        let there = self.loved_there(t);
+        let on = here || there;
+        let name = match (cloud.is_some(), on) {
+            (true, true) => tr(
+                l,
+                "Take the like back on SoundCloud",
+                "Убрать лайк на SoundCloud",
+            ),
+            (true, false) => tr(l, "Like on SoundCloud", "Лайкнуть на SoundCloud"),
+            (false, true) => tr(l, "Remove from Favorites", "Убрать из избранного"),
+            (false, false) => tr(l, "Add to Favorites", "В избранное"),
+        };
+        let kind = if on { Icon::HeartFull } else { Icon::Heart };
+        if !icon_button(ui, r, ("heart", &t.id), kind, name, p, on).clicked() {
             return;
         }
-        let name = if here {
-            tr(l, "Remove from Favorites", "Убрать из избранного")
-        } else {
-            tr(l, "Add to Favorites", "В избранное")
-        };
-        if icon_button(
-            ui,
-            r,
-            ("heart", &t.id),
-            if here { Icon::HeartFull } else { Icon::Heart },
-            name,
-            p,
-            here,
-        )
-        .clicked()
-        {
-            if self.state.saved(&t.id).is_none() {
-                self.state.insert(t.clone());
+        if let Some(urn) = cloud.map(str::to_owned) {
+            if here {
+                self.state.toggle_like(&t.id);
+                self.save();
             }
-            self.state.toggle_like(&t.id);
-            self.save();
+            if there || !here {
+                self.deed(ghoulcloud::catalog::Deed::Like(urn), !on, Some(t));
+            }
+            return;
         }
+        if self.state.saved(&t.id).is_none() {
+            self.state.insert(t.clone());
+        }
+        self.state.toggle_like(&t.id);
+        self.save();
     }
     /// Only the visible part of a long list is laid out and drawn.
     pub(super) fn rows(&mut self, ui: &mut egui::Ui, p: Palette, tracks: &Arc<Vec<Track>>) {
@@ -214,15 +207,7 @@ impl App {
             if current { p.accent } else { p.text },
             Align2::LEFT_CENTER,
         );
-        fit(
-            a,
-            text.translate(vec2(0., 20.)),
-            self.artist(t),
-            13.,
-            500,
-            p.soft,
-            Align2::LEFT_CENTER,
-        );
+        self.author_line(ui, text.translate(vec2(0., 20.)), t, 13., p);
         if feedback.clicked {
             self.start(tracks, i);
         }
@@ -250,6 +235,26 @@ impl App {
             let mut any = false;
             if let Source::SoundCloud(url) = &t.source {
                 any = true;
+                if self.account_data.is_some() && social::urn_of(t).is_some() {
+                    let name = tr(l, "Comments and details", "Комментарии и подробности");
+                    if item(ui, name.into()) {
+                        self.open_track(&t.id);
+                    }
+                    if let Some(urn) = t.facts.author.clone() {
+                        if item(ui, tr(l, "Profile of the author", "Профиль автора").into())
+                        {
+                            self.visit_urn(&urn);
+                        }
+                    }
+                    if let Some(name) = self.repost_name(t) {
+                        if item(ui, name.into()) {
+                            self.repost(t);
+                        }
+                    }
+                }
+                if item(ui, tr(l, "Copy the link", "Скопировать ссылку").into()) {
+                    self.copy_link(ui.ctx(), t);
+                }
                 if item(
                     ui,
                     tr(l, "Open on SoundCloud", "Открыть на SoundCloud").into(),

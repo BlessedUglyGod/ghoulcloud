@@ -13,12 +13,16 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does (0.13.0)
+## What it does (0.14.0)
 - Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
 - Music does not end: after the last result or the last track of a list the app goes on with similar ones, also while minimized.
 - Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.
 - SoundCloud's selections (Daily Drops, Weekly Wave, Your Mix) and stations of similar tracks, with likes.
-- SoundCloud profiles: yours and other people's, with tracks, likes, playlists, followers and followings.
+- The feed of the people you follow, and what you heard last on SoundCloud.
+- A page for every track with its comments. Comments come up over the sound wave while the track plays, and you can write your own about a moment.
+- Real likes, reposts and follows. Nothing changes on SoundCloud without a press.
+- Search for tracks, people and playlists. A SoundCloud link put into the search opens its page.
+- SoundCloud profiles: yours and other people's, with tracks, reposts, likes, playlists, followers and followings.
 - Listen together: one common queue for up to eight people, invitations from the app, by code or from Discord.
 - Media keys, also while minimized. Pause twice: next track.
 - Liquid glass drawn by the graphics card: it blurs what lies behind and bends it at the edges. Without OpenGL 3.1 the window is painted in a plain way.
@@ -28,7 +32,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Everyone signs in with their own SoundCloud account and an invitation. The owner manages invitations in the app.
 - English and Russian.
 
-Not a full SoundCloud client: no uploads, comments or offline listening. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+Not a full SoundCloud client: no uploads, private messages, editing of playlists on SoundCloud or offline listening. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 ## What you need to run your own
 1. **SoundCloud API credentials.** SoundCloud gives them only with an [Artist Pro subscription](https://developers.soundcloud.com/docs/api/register-app.html).
 2. **Hosting for the sign-in server** in `server/`. It keeps the client secret out of the program. Written for Cloudflare Workers, the free plan is enough for a few people. Steps, in Russian: [docs/SERVER_SETUP_RU.md](docs/SERVER_SETUP_RU.md).

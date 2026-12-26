@@ -27,6 +27,8 @@ pub(super) enum Icon {
     Close,
     Fresh,
     Station,
+    Feed,
+    Repost,
 }
 /// Icons are designed on a 24 by 24 field around the center of `r`.
 pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
@@ -201,6 +203,20 @@ pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
                 pen,
             ));
             line(&[(4.9, -8.4), (5., -4.1), (0.8, -4.3)]);
+        }
+        Icon::Feed => {
+            // A new card on top of the lines of the older ones.
+            let card = Rect::from_min_max(p(-7.5, -7.5), p(7.5, 0.));
+            a.rect_stroke(card, 2.5 * k, pen, egui::StrokeKind::Middle);
+            line(&[(-6., 4.), (6., 4.)]);
+            line(&[(-3.5, 7.8), (3.5, 7.8)]);
+        }
+        Icon::Repost => {
+            // Two arrows that hand something on to each other.
+            line(&[(3., 5.), (-5.5, 5.), (-5.5, -4.5)]);
+            line(&[(-8.6, -1.6), (-5.5, -4.8), (-2.4, -1.6)]);
+            line(&[(-3., -5.), (5.5, -5.), (5.5, 4.5)]);
+            line(&[(2.4, 1.6), (5.5, 4.8), (8.6, 1.6)]);
         }
         Icon::Close => {
             line(&[(-4.5, -4.5), (4.5, 4.5)]);

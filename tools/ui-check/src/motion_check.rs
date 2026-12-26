@@ -138,6 +138,13 @@ impl<'a> Desk<'a> {
             .unwrap_or_else(|| panic!("no control like {part:?}"))
             .1
     }
+    /// The highest of them. The last one of a list may be half out of sight.
+    pub fn first_named(&self, word: &str) -> Rect {
+        let found = self.names.iter().find(|(n, _)| n == word);
+        found
+            .unwrap_or_else(|| panic!("no control named {word:?}"))
+            .1
+    }
     pub fn named(&self, word: &str) -> Rect {
         self.names
             .iter()
@@ -313,7 +320,7 @@ fn opening(d: &mut Desk) {
     d.capture("02-home-settled");
 }
 fn prints(d: &mut Desk) {
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     assert_eq!(d.app.page, Page::Likes);
     let point = d.uv(0.43, 0.60);
@@ -332,14 +339,14 @@ fn prints(d: &mut Desk) {
     d.tick(0.25, vec![pointer(point, false)]);
     let fresh = d.marks();
     near(pressed / fresh[2].0.width(), 1.25, 0.02);
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.tick(0.01, vec![]);
     assert_eq!(
         d.marks().len(),
         3,
         "glass does not hide the print behind it"
     );
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.tick(0.01, vec![]);
     assert_eq!(d.marks().len(), 3);
     let original = d.size;
@@ -569,11 +576,12 @@ fn presses(d: &mut Desk) {
 fn routes_and_inputs(d: &mut Desk) {
     for (key, page) in [
         (Key::Num1, Page::Home),
-        (Key::Num2, Page::Likes),
-        (Key::Num3, Page::Library),
-        (Key::Num4, Page::Together),
-        (Key::Num5, Page::CloudLibrary),
-        (Key::Num6, Page::Settings),
+        (Key::Num2, Page::Feed),
+        (Key::Num3, Page::Likes),
+        (Key::Num4, Page::Library),
+        (Key::Num5, Page::Together),
+        (Key::Num6, Page::CloudLibrary),
+        (Key::Num7, Page::Settings),
     ] {
         d.key(key);
         assert_eq!(d.app.page, page);
@@ -609,7 +617,7 @@ fn routes_and_inputs(d: &mut Desk) {
     }
     d.app.state.theme = theme;
     populate(&mut d.app);
-    d.key(Key::Num3);
+    d.key(Key::Num4);
     d.settle();
     let sort = tr(original, "Newest first", "Сначала новые");
     d.tap(d.text_bounds(sort).center());
@@ -638,7 +646,7 @@ fn routes_and_inputs(d: &mut Desk) {
         ..State::default()
     };
     d.app.save();
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     let point = d.uv(0.43, 0.60);
     let touch = |phase| Input::Touch {
@@ -669,11 +677,11 @@ fn routes_and_inputs(d: &mut Desk) {
     d.tick(3.6, vec![]);
 }
 fn reduced_and_visibility(d: &mut Desk) {
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     d.tap(d.uv(0.43, 0.60));
     assert_eq!(d.marks().len(), 3);
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     let switch = d
         .ctx
@@ -684,7 +692,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     assert!(d.app.state.reduced_motion);
     d.settle();
     d.capture("12-reduced-motion");
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     d.tap(d.uv(0.43, 0.60));
     assert_eq!(d.marks().len(), 2);
@@ -700,7 +708,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     d.raw(0.4, vec![], Some(false), false, true);
     d.tick(0.4, vec![]);
     assert!(!d.shine());
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     let sid = egui::Id::new("reduced-motion");
     for _ in 0..120 {
@@ -721,7 +729,7 @@ fn reduced_and_visibility(d: &mut Desk) {
         !d.app.state.reduced_motion,
         "keyboard toggles reduced motion"
     );
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     d.tap(d.uv(0.43, 0.60));
     assert_eq!(d.marks().len(), 3);

@@ -396,37 +396,224 @@ impl Session {
             .filter_map(catalog::provider_station)
             .collect())
     }
-    /// The only thing this app ever changes on SoundCloud, and only when the heart was pressed.
-    pub fn like_station(&mut self, urn: &str, on: bool) -> Result<(), String> {
-        if !catalog::station_urn(urn) {
-            return Err("Station: invalid response".into());
-        }
+    /// Everything the app changes on SoundCloud goes through here, and only after a press.
+    fn change(
+        &mut self,
+        how: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<Response, String> {
         if Instant::now() >= self.expires {
             self.refresh(false)?
         }
-        let url = routed(api_endpoint(&format!("/likes/playlists/{urn}")));
+        let url = routed(api_endpoint(path));
         let http = client()?;
         let perform = |access: &str| {
-            let ask = if on {
-                http.post(url.clone())
-            } else {
-                http.delete(url.clone())
-            };
-            ask.header("Authorization", format!("OAuth {access}"))
-                .header("Content-Length", "0")
-                .send()
-                .map_err(|_| "Could not reach SoundCloud".to_string())
+            let ask = http
+                .request(how.clone(), url.clone())
+                .header("Authorization", format!("OAuth {access}"));
+            match &body {
+                Some(b) => ask.json(b),
+                None => ask.header("Content-Length", "0"),
+            }
+            .send()
+            .map_err(|_| "Could not reach SoundCloud".to_string())
         };
-        let mut res = perform(&self.access)?;
-        if res.status().as_u16() == 401 {
-            self.refresh(true)?;
-            res = perform(&self.access)?;
+        let res = perform(&self.access)?;
+        if res.status().as_u16() != 401 {
+            return Ok(res);
         }
-        // Taking back a like that is not there is fine as well.
+        self.refresh(true)?;
+        perform(&self.access)
+    }
+    pub fn do_deed(&mut self, deed: &catalog::Deed, on: bool) -> Result<(), String> {
+        use reqwest::Method;
+        let path = deed.path().ok_or("SoundCloud API: invalid response")?;
+        let how = match (on, deed) {
+            (false, _) => Method::DELETE,
+            (true, catalog::Deed::Follow(_)) => Method::PUT,
+            (true, _) => Method::POST,
+        };
+        let res = self.change(how, &path, None)?;
+        // Taking back what is not there is fine as well.
         if !on && res.status().as_u16() == 404 {
             return Ok(());
         }
         response_ok(res, "SoundCloud API").map(|_| ())
+    }
+    /// New tracks and reposts of the people the listener follows.
+    pub fn feed(&mut self, next: Option<Url>) -> Result<TrackPage, String> {
+        const PATH: &str = "/me/feed/tracks";
+        let url = next.unwrap_or_else(|| {
+            let mut u = api_endpoint(PATH);
+            u.query_pairs_mut()
+                .append_pair("limit", "50")
+                .append_pair("access", "playable")
+                .append_pair("linked_partitioning", "true");
+            u
+        });
+        let page = decode_json(self.get(url.clone(), PATH)?, "Feed")?;
+        let mut page = catalog::feed_page(page, PATH);
+        page.next = page.next.filter(|next| next != &url);
+        Ok(page)
+    }
+    /// What the listener heard last on SoundCloud, wherever that was.
+    pub fn heard(&mut self) -> Result<Vec<Track>, String> {
+        const PATH: &str = "/me/recently-played/tracks";
+        let mut url = api_endpoint(PATH);
+        url.query_pairs_mut().append_pair("access", "playable");
+        let page = decode_json(self.get(url, PATH)?, "History")?;
+        Ok(catalog::track_page(page, PATH).tracks)
+    }
+    pub fn track(&mut self, urn: &str) -> Result<Track, String> {
+        if !catalog::track_urn(urn) {
+            return Err("Track: invalid response".into());
+        }
+        let path = format!("/tracks/{urn}");
+        let t: ProviderTrack = decode_json(self.get(api_endpoint(&path), &path)?, "Track")?;
+        catalog::provider_track(t).ok_or_else(|| "This track cannot be played here".into())
+    }
+    pub fn comments(
+        &mut self,
+        urn: &str,
+        next: Option<Url>,
+    ) -> Result<(Vec<catalog::Comment>, Option<Url>), String> {
+        if !catalog::track_urn(urn) {
+            return Err("Comments: invalid response".into());
+        }
+        let path = format!("/tracks/{urn}/comments");
+        let url = next.unwrap_or_else(|| {
+            let mut u = api_endpoint(&path);
+            u.query_pairs_mut()
+                .append_pair("limit", "200")
+                .append_pair("linked_partitioning", "true");
+            u
+        });
+        let page: Collection<catalog::ProviderComment> =
+            decode_json(self.get(url.clone(), &path)?, "Comments")?;
+        let (rows, next) = page.into_parts();
+        let rows = rows.into_iter().filter_map(catalog::provider_comment);
+        Ok((
+            rows.collect(),
+            next.as_deref()
+                .and_then(|v| catalog::api_next_url(v, &path))
+                .filter(|next| next != &url),
+        ))
+    }
+    pub fn write_comment(
+        &mut self,
+        urn: &str,
+        text: &str,
+        at: Option<u64>,
+    ) -> Result<catalog::Comment, String> {
+        if !catalog::track_urn(urn) {
+            return Err("Comments: invalid response".into());
+        }
+        let mut comment = serde_json::json!({ "body": text });
+        if let Some(at) = at {
+            comment["timestamp"] = at.into();
+        }
+        let body = serde_json::json!({ "comment": comment });
+        let path = format!("/tracks/{urn}/comments");
+        let res = self.change(reqwest::Method::POST, &path, Some(body))?;
+        if res.status().as_u16() == 422 {
+            return Err("SoundCloud did not take this comment".into());
+        }
+        let c = decode_json(response_ok(res, "Comments")?, "Comments")?;
+        catalog::provider_comment(c).ok_or_else(|| "Comments: invalid response".into())
+    }
+    /// The names of everything in one of the listener's own lists, up to two thousand.
+    fn names(&mut self, path: &str) -> Result<std::collections::HashSet<String>, String> {
+        #[derive(Deserialize)]
+        struct Named {
+            urn: Option<String>,
+        }
+        let mut url = api_endpoint(path);
+        url.query_pairs_mut()
+            .append_pair("limit", "200")
+            .append_pair("linked_partitioning", "true");
+        let mut out = std::collections::HashSet::new();
+        for _ in 0..10 {
+            let page: Collection<Named> = decode_json(self.get(url.clone(), path)?, "List")?;
+            let (rows, next) = page.into_parts();
+            out.extend(rows.into_iter().filter_map(|r| r.urn));
+            match next.and_then(|v| catalog::api_next_url(&v, path)) {
+                Some(next) if next != url => url = next,
+                _ => break,
+            }
+        }
+        Ok(out)
+    }
+    /// Whom the listener follows, and what they reposted.
+    pub fn followings(&mut self) -> Result<std::collections::HashSet<String>, String> {
+        self.names("/me/followings")
+    }
+    pub fn reposts(&mut self) -> Result<std::collections::HashSet<String>, String> {
+        self.names("/me/reposts/tracks")
+    }
+    fn search_for<T: serde::de::DeserializeOwned>(
+        &mut self,
+        path: &str,
+        query: &str,
+    ) -> Result<Vec<T>, String> {
+        let mut url = api_endpoint(path);
+        url.query_pairs_mut()
+            .append_pair("q", query)
+            .append_pair("limit", "50")
+            .append_pair("show_tracks", "false")
+            .append_pair("linked_partitioning", "true");
+        let page: Collection<T> = decode_json(self.get(url, path)?, "Catalog")?;
+        Ok(page.into_parts().0)
+    }
+    pub fn find_people(&mut self, query: &str) -> Result<Vec<catalog::Profile>, String> {
+        let rows = self.search_for::<ProviderUser>("/users", query)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(catalog::provider_user)
+            .collect())
+    }
+    pub fn find_lists(&mut self, query: &str) -> Result<Vec<ProviderPlaylist>, String> {
+        self.search_for("/playlists", query)
+    }
+    /// A playlist by its name: what it is called, and its first tracks.
+    pub fn list(&mut self, urn: &str) -> Result<(ProviderPlaylist, TrackPage), String> {
+        if !catalog::playlist_urn(urn) {
+            return Err("Playlist: invalid response".into());
+        }
+        let path = format!("/playlists/{urn}");
+        let mut url = api_endpoint(&path);
+        url.query_pairs_mut().append_pair("show_tracks", "false");
+        let list = decode_json(self.get(url, &path)?, "Playlist")?;
+        Ok((list, self.list_tracks(urn, None)?))
+    }
+    pub fn list_tracks(&mut self, urn: &str, next: Option<Url>) -> Result<TrackPage, String> {
+        let path = format!("/playlists/{urn}/tracks");
+        let url = next.unwrap_or_else(|| {
+            let mut u = api_endpoint(&path);
+            u.query_pairs_mut()
+                .append_pair("limit", "200")
+                .append_pair("access", "playable")
+                .append_pair("linked_partitioning", "true");
+            u
+        });
+        let page = decode_json(self.get(url.clone(), &path)?, "Playlist")?;
+        let mut page = catalog::track_page(page, &path);
+        page.next = page.next.filter(|next| next != &url);
+        Ok(page)
+    }
+    /// Where a link to SoundCloud leads.
+    pub fn resolve(&mut self, link: &Url) -> Result<catalog::Place, String> {
+        let mut url = api_endpoint("/resolve");
+        url.query_pairs_mut().append_pair("url", link.as_str());
+        let res = self.fetch(url, "/resolve")?;
+        if !matches!(res.status().as_u16(), 302 | 404) {
+            return Err(response_ok(res, "SoundCloud API").err().unwrap_or_default());
+        }
+        res.headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .and_then(catalog::place_of)
+            .ok_or_else(|| "This link leads nowhere".into())
     }
     pub fn profile(&mut self, urn: &str) -> Result<catalog::Sheet, String> {
         if !catalog::user_urn(urn) {
@@ -460,7 +647,7 @@ impl Session {
                     let mut q = u.query_pairs_mut();
                     q.append_pair("limit", if shelf == Likes { "200" } else { "50" });
                     q.append_pair("linked_partitioning", "true");
-                    if matches!(shelf, Tracks | Likes) {
+                    if matches!(shelf, Tracks | Likes | Reposts) {
                         q.append_pair("access", "playable");
                     }
                     if shelf == Playlists {
@@ -474,7 +661,7 @@ impl Session {
         let res = self.get(url.clone(), &path)?;
         let mut out = catalog::Sheet::default();
         let more = match shelf {
-            Tracks | Likes => {
+            Tracks | Likes | Reposts => {
                 let (rows, more) =
                     decode_json::<Collection<ProviderTrack>>(res, "Profile")?.into_parts();
                 out.tracks = rows
@@ -551,6 +738,30 @@ impl Session {
                 res.status().as_u16()
             ))
         }
+    }
+}
+/// The answer of SoundCloud as it is, to look at what it sends. Only reads.
+#[cfg(feature = "puppet")]
+pub fn look(path: &str) -> String {
+    let mut held = VOICE.lock().unwrap();
+    let Some(s) = held.as_mut() else {
+        return "nobody is signed in".into();
+    };
+    let url = api_endpoint(path);
+    let allowed = url.path().to_owned();
+    match s.fetch(url, &allowed) {
+        Ok(r) => {
+            let head = format!(
+                "{} {:?}\n",
+                r.status(),
+                r.headers()
+                    .iter()
+                    .filter(|(k, _)| k.as_str().contains("limit") || k.as_str() == "location")
+                    .collect::<Vec<_>>()
+            );
+            head + &r.text().unwrap_or_default()
+        }
+        Err(e) => e,
     }
 }
 /// One piece of sound or one list, into memory. No token goes along.
@@ -708,6 +919,21 @@ pub struct AccountData {
     pub next_playlists: Option<Url>,
 }
 
+/// How loud a track is from start to end, 0 to 255: read off the picture SoundCloud draws of it,
+/// where the sound is a hole in a light sheet.
+pub fn fetch_wave(raw: &str) -> Result<Vec<u8>, String> {
+    let url = catalog::official_wave_url(raw).ok_or("Invalid wave URL")?;
+    let img = image_at(url)?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w < 100 || h < 20 {
+        return Err("Empty wave".into());
+    }
+    let column = |x: u32| {
+        let clear = (0..h).filter(|y| img.get_pixel(x, *y).0[3] < 128).count();
+        (clear * 255 / h as usize) as u8
+    };
+    Ok((0..w).map(column).collect())
+}
 /// Only provider-supplied artwork, no authorization header, no redirects, bounded
 /// download and image decode. The user opted into official catalog access.
 pub fn fetch_artwork(raw: &str) -> Result<eframe::egui::ColorImage, String> {
@@ -725,7 +951,17 @@ pub fn fetch_logo() -> Result<eframe::egui::ColorImage, String> {
     picture(Url::parse(PLACE).map_err(|e| e.to_string())?)
 }
 fn picture(url: Url) -> Result<eframe::egui::ColorImage, String> {
-    use eframe::egui::ColorImage;
+    let img = image_at(url)?.thumbnail(256, 256).to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return Err("Empty artwork".into());
+    }
+    Ok(eframe::egui::ColorImage::from_rgba_unmultiplied(
+        [w as usize, h as usize],
+        img.as_raw(),
+    ))
+}
+fn image_at(url: Url) -> Result<image::DynamicImage, String> {
     use std::io::Read;
     let res = response_ok(
         client()?
@@ -764,17 +1000,5 @@ fn picture(url: Url) -> Result<eframe::egui::ColorImage, String> {
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let img = reader
-        .decode()
-        .map_err(|_| "Invalid artwork".to_string())?
-        .thumbnail(256, 256)
-        .to_rgba8();
-    let (w, h) = img.dimensions();
-    if w == 0 || h == 0 {
-        return Err("Empty artwork".into());
-    }
-    Ok(ColorImage::from_rgba_unmultiplied(
-        [w as usize, h as usize],
-        img.as_raw(),
-    ))
+    reader.decode().map_err(|_| "Invalid artwork".to_string())
 }

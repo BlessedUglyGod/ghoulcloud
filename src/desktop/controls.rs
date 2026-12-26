@@ -61,6 +61,7 @@ pub(super) fn rail(
     enabled: bool,
     name: &str,
     step: f32,
+    wave: Option<(&[u8], &[f32])>,
 ) -> (Option<f32>, bool) {
     let id = egui::Id::new(("rail", id));
     let resp = ui.interact(
@@ -129,9 +130,25 @@ pub(super) fn rail(
     }
     let n = chosen.unwrap_or(progress).clamp(0., 1.);
     let end = line.left() + line.width() * n;
-    ui.painter()
-        .rect_filled(line, 3, mix(p.card, p.rim, if enabled { 0.7 } else { 0.4 }));
-    if n > 0. {
+    if let Some((loud, talk)) = wave {
+        let hand = resp.hover_pos().map(|at| at.x);
+        bars(
+            ui.painter(),
+            line.with_min_y(r.top()).with_max_y(r.bottom()),
+            loud,
+            end,
+            hand,
+            p,
+        );
+        for x in talk {
+            let at = pos2(line.left() + line.width() * x, r.bottom() - 1.);
+            ui.painter().circle_filled(at, 1.6, alpha(p.text, 170));
+        }
+    } else {
+        ui.painter()
+            .rect_filled(line, 3, mix(p.card, p.rim, if enabled { 0.7 } else { 0.4 }));
+    }
+    if n > 0. && wave.is_none() {
         ui.painter().rect_filled(
             Rect::from_min_max(line.min, pos2(end, line.bottom())),
             3,
@@ -152,8 +169,46 @@ pub(super) fn rail(
     resp.on_hover_text(name);
     (chosen, done)
 }
+/// The sound from start to end as SoundCloud draws it: bars above a line and their shorter
+/// reflection. What was heard already is bright.
+fn bars(paint: &egui::Painter, r: Rect, loud: &[u8], heard: f32, hand: Option<f32>, p: Palette) {
+    let dot = 1. / paint.ctx().pixels_per_point();
+    let step = 4.;
+    let n = (r.width() / step) as usize;
+    if n == 0 || loud.is_empty() {
+        return;
+    }
+    let ground = r.top() + (r.height() * 0.70 / dot).round() * dot;
+    let quiet = mix(p.card, p.soft, 0.42);
+    let mut mesh = egui::Mesh::default();
+    for i in 0..n {
+        let part =
+            &loud[i * loud.len() / n..((i + 1) * loud.len() / n).max(i * loud.len() / n + 1)];
+        let mean = part.iter().map(|v| *v as f32).sum::<f32>() / part.len() as f32 / 255.;
+        let high = (mean.powf(1.6) * (ground - r.top())).max(1.5);
+        let x = r.left() + (i as f32 * step / dot).round() * dot;
+        let mut c = if x < heard { p.hot } else { quiet };
+        // Between the played part and the pointer: this is what a press would jump over.
+        if hand.is_some_and(|h| (x < h) != (x < heard)) {
+            c = mix(p.hot, quiet, 0.55);
+        }
+        mesh.add_colored_rect(
+            Rect::from_min_max(pos2(x, ground - high), pos2(x + 2., ground)),
+            c,
+        );
+        mesh.add_colored_rect(
+            Rect::from_min_max(
+                pos2(x, ground + dot),
+                pos2(x + 2., ground + dot + high * 0.38),
+            ),
+            alpha(c, 105),
+        );
+    }
+    paint.add(egui::Shape::mesh(mesh));
+}
 impl App {
-    pub(super) fn playbar(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
+    /// The whole strip. Returns the place of the time line.
+    pub(super) fn playbar(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) -> Rect {
         let l = self.state.lang;
         // The page runs on below: what is there must not take the clicks of the player.
         ui.interact(r, ui.id().with("player"), Sense::CLICK);
@@ -245,19 +300,17 @@ impl App {
         ) {
             self.toggle_repeat();
         }
-        self.timeline(
-            ui,
-            Rect::from_min_max(
-                pos2(mid.left(), r.bottom() - 28.),
-                pos2(mid.right(), r.bottom() - 6.),
-            ),
-            p,
+        let time = Rect::from_min_max(
+            pos2(mid.left(), r.bottom() - 37.),
+            pos2(mid.right(), r.bottom() - 6.),
         );
+        self.timeline(ui, time, p);
         self.volume_line(
             ui,
             Rect::from_min_max(pos2(r.right() - vol - 8., r.top()), r.max),
             p,
         );
+        time.shrink2(vec2(50., 0.))
     }
     /// Cover, title and artist of the current track, with its heart.
     fn now_line(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
@@ -300,30 +353,23 @@ impl App {
             }
         }
         let title = Rect::from_min_max(pos2(x, cy - 23.), pos2(end - 4., cy + 1.));
-        fit(
-            ui.painter(),
-            title,
-            &t.title,
-            16.5,
-            700,
-            p.text,
-            Align2::LEFT_CENTER,
-        );
-        fit(
-            ui.painter(),
-            title.translate(vec2(if cloud { 92. } else { 0. }, 22.)),
-            if self.deck.loading {
-                tr(l, "Loading…", "Загружаю…")
-            } else {
-                self.artist(&t)
-            },
-            13.,
-            500,
-            p.soft,
-            Align2::LEFT_CENTER,
-        );
-        ui.interact(title, ui.id().with("now-title"), Sense::hover())
-            .on_hover_text(format!("{} · {}", t.title, self.artist(&t)));
+        self.title_line(ui, title, &t, 16.5, p);
+        let below = title.translate(vec2(if cloud { 92. } else { 0. }, 22.));
+        let below = below.with_max_x(end - 4.);
+        if self.deck.loading {
+            let text = tr(l, "Loading…", "Загружаю…");
+            fit(
+                ui.painter(),
+                below,
+                text,
+                13.,
+                500,
+                p.soft,
+                Align2::LEFT_CENTER,
+            );
+        } else {
+            self.author_line(ui, below, &t, 13., p);
+        }
         self.heart(ui, heart, &t, p);
     }
     /// SoundCloud's own logo, as its rules for custom players ask. It comes from SoundCloud, is
@@ -377,15 +423,25 @@ impl App {
                 "–:––".into()
             },
         );
+        let wave = self.deck.track.as_ref();
+        let wave = wave.and_then(|t| self.social.waves.get(&t.id)?.clone());
+        let talk = self.whispers();
+        // Without a picture of the sound a thin line is enough.
+        let line = if wave.is_some() {
+            r
+        } else {
+            r.with_min_y(r.bottom() - 22.)
+        };
         let (v, done) = rail(
             ui,
-            r.shrink2(vec2(50., 0.)),
+            line.shrink2(vec2(50., 0.)),
             "seek",
             shown,
             p,
             len > 0.,
             tr(l, "Position in the track", "Место в треке"),
             if len > 0. { 5. / len } else { 0. },
+            wave.as_ref().map(|w| (w.as_slice(), talk.as_slice())),
         );
         if done {
             ui.data_mut(|d| d.remove_temp::<f32>(id));
@@ -434,6 +490,7 @@ impl App {
             true,
             tr(l, "Volume", "Громкость"),
             0.05,
+            None,
         );
         if let Some(v) = v {
             if v != self.state.volume {

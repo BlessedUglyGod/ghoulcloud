@@ -1,4 +1,4 @@
-# GhoulCloud 0.13.0 · Project map
+# GhoulCloud 0.14.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -19,6 +19,8 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/together.rs` | Listening together: what goes over the wire, how the deck keeps in step (pure, tested) |
 | `src/desktop/party.rs`, `together_page.rs`, `invite_link.rs` | The session thread; its page; the entry that lets Discord start the app |
 | `src/desktop/profile_page.rs` | SoundCloud profiles, in memory only |
+| `src/desktop/social.rs` | Feed, recently played, the page of a track with comments, likes, reposts, follows, people and playlists in the search, links |
+| `src/desktop/letters.rs` | Rare alphabets and emoji: which font of Windows has them, read when the first letter comes up |
 | `src/desktop/resume.rs` | The restart after an update: what is handed over and how the window returns |
 | `src/desktop/station_page.rs` | Stations and SoundCloud's selections, in memory only |
 | `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |
@@ -47,6 +49,8 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 ## Rules that are easy to break
 - The audio thread owns playback. The window sends commands and the plan ahead, then follows notes. Never decide the next track in the window alone: Windows does not draw a minimized window.
 - Every change of the library goes through `App::save`. It also renews the cached lists.
+- Requests that need no place of their own in `Event` go through `App::ask` in `account.rs`: a question on a worker, a closure for the answer in the window. Tests call the `*_came` functions instead.
+- SoundCloud counts requests of all listeners together: 1,500 starts and 500 like requests (reading them counts) a day, about 100 others a minute. Ask for something when a page needs it, once.
 - Account likes live in memory only. They must not reach `library.json`.
 - While people listen together the server owns the queue and the clock. Buttons of the deck go through `Taker` in `player.rs`, never straight to the sound.
 - Glass shows what was painted before `lens::scene`. A piece that floats above other things has `above: true` and looks again.

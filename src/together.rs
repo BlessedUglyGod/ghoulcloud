@@ -46,6 +46,7 @@ impl Song {
                 .and_then(catalog::official_artwork_url)
                 .map(|u| u.to_string()),
             source: Source::SoundCloud(catalog::official_track_url(&self.link)?.to_string()),
+            facts: Default::default(),
         })
     }
 }

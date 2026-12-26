@@ -52,11 +52,11 @@ pub(super) fn fonts(ctx: &egui::Context) {
         family.extend(fallback.clone());
         d.families.insert(kind, family);
     }
-    // Fancy letters in artist names. Windows has them, the bundled fonts do not.
+    // Fancy letters in artist names. Rarer ones come when they are needed, see letters.rs.
     if let Ok(symbols) = std::fs::read("C:/Windows/Fonts/seguisym.ttf") {
         d.font_data.insert(
             "windows-symbols".into(),
-            egui::FontData::from_owned(symbols).into(),
+            egui::FontData::from_static(Box::leak(symbols.into_boxed_slice())).into(),
         );
         for family in d.families.values_mut() {
             family.push("windows-symbols".into());
@@ -362,7 +362,8 @@ pub(super) fn zone<T>(
     f(&mut child)
 }
 pub(super) fn fit(paint: &Painter, r: Rect, txt: &str, s: f32, w: u16, color: C, align: Align2) {
-    let mut job = egui::text::LayoutJob::simple_singleline(txt.into(), font(s, w), color);
+    let txt = readable(paint.ctx(), txt).into_owned();
+    let mut job = egui::text::LayoutJob::simple_singleline(txt, font(s, w), color);
     job.wrap.max_width = r.width().max(1.);
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
@@ -379,6 +380,8 @@ pub(super) fn label(ui: &mut Ui, s: impl Into<String>, size: f32, color: C) {
     } else {
         500
     };
+    let s: String = s.into();
+    let s = readable(ui.ctx(), &s);
     ui.label(R::new(s).font(font(size, w)).color(color));
 }
 pub(super) fn key(paint: &Painter, r: Rect, p: Palette, txt: &str, active: bool) {
@@ -545,7 +548,8 @@ pub(super) fn rail_item(
         egui::Key::Num4,
         egui::Key::Num5,
         egui::Key::Num6,
-    ][place.min(5)];
+        egui::Key::Num7,
+    ][place.min(6)];
     let feedback = motion::alive(&resp, true, Some(hotkey));
     feedback.paint(ui.painter(), r, || {
         hover_face(ui.painter(), r, 19., p, feedback.light * (1. - lit));

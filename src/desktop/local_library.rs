@@ -168,7 +168,30 @@ impl App {
             motion::over(ui.painter(), rect, p);
             return;
         }
-        artwork(ui, size, p, index);
+        if track.id.starts_with("user:") {
+            // Somebody without a picture: the first letter of the name.
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            let ground = mix(p.card, p.soft, 0.16);
+            ui.painter().rect_filled(r, cover_round(size), ground);
+            let first: String = track
+                .title
+                .chars()
+                .take(1)
+                .flat_map(char::to_uppercase)
+                .collect();
+            let high = size.y * 0.42;
+            fit(
+                ui.painter(),
+                r,
+                &first,
+                high,
+                700,
+                p.soft,
+                egui::Align2::CENTER_CENTER,
+            );
+        } else {
+            artwork(ui, size, p, index);
+        }
         motion::over(ui.painter(), ui.min_rect(), p);
     }
     pub(super) fn want_logo(&mut self) {

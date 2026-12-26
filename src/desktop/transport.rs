@@ -48,6 +48,18 @@ impl App {
             }
         }
     }
+    /// Jumps to a moment of this track, and starts it for that if it does not play.
+    pub(super) fn play_from(&mut self, t: &Track, at: Duration) {
+        if self.is_current(&t.id) {
+            self.engine.seek(at);
+            self.engine.play();
+        } else {
+            self.start(std::slice::from_ref(t), 0);
+            if self.is_current(&t.id) || !self.in_room() {
+                self.engine.seek(at);
+            }
+        }
+    }
     /// The track that plays goes on, and these come after it.
     pub(super) fn follow_with(&mut self, rows: &[Track]) {
         self.state.meet(rows);

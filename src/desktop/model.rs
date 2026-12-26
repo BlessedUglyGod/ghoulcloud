@@ -44,6 +44,12 @@ enum Page {
     ProfileList(String, usize),
     /// A station or another playlist that SoundCloud made.
     Station(String),
+    /// New tracks of the people the listener follows.
+    Feed,
+    /// One track with its comments, by the id it has here.
+    Track(String),
+    /// A playlist of anybody on SoundCloud.
+    List(String),
     Settings,
     CloudLibrary,
     Invites,
@@ -95,6 +101,8 @@ enum Event {
     ),
     /// An invitation was accepted in Discord: the code of the session.
     JoinRoom(String),
+    /// What a worker brought, and what to do with it here.
+    Then(Box<dyn FnOnce(&mut App) + Send>),
 }
 /// The end of a message that waits for the listener.
 const LASTS: f64 = 1e9;
@@ -195,6 +203,7 @@ struct App {
     told: ghoulcloud::presence::Prefs,
     update: Option<Result<Option<String>, String>>,
     visits: HashMap<String, profile_page::Visit>,
+    social: social::Social,
     stations: HashMap<String, ghoulcloud::catalog::Station>,
     /// Pressed, but not here yet: the station and the track it was made from.
     station_wanted: Option<(String, Track)>,
@@ -289,6 +298,7 @@ impl App {
             invites_ended: false,
             discord_here: None,
             visits: HashMap::new(),
+            social: Default::default(),
             stations: HashMap::new(),
             station_wanted: None,
             station_trouble: String::new(),
@@ -360,6 +370,7 @@ impl App {
             &self.invite_new.label,
             &self.client_id,
             &self.client_secret,
+            &self.social.draft,
         ]
         .iter()
         .any(|s| !s.is_empty());
@@ -400,9 +411,13 @@ impl App {
         };
         let needs = match page {
             Page::CloudPlaylist(i) => Some(*i),
-            Page::Profile(_) | Page::ProfileList(..) | Page::Station(_) | Page::Invites => {
-                Some(0)
-            }
+            Page::Profile(_)
+            | Page::ProfileList(..)
+            | Page::Station(_)
+            | Page::Feed
+            | Page::Track(_)
+            | Page::List(_)
+            | Page::Invites => Some(0),
             _ => None,
         };
         let there = self.account_data.as_ref();

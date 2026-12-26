@@ -11,37 +11,51 @@ const FRAME = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc
 const DEMO = [['Night drive', 'Sample Artist'], ['Осенний свет', 'Пример артиста'], ['Slow signal', 'Nobody Real'], ['Paper boats', 'Sample Artist'],
   ['Последний автобус', 'Пример артиста'], ['Glass garden', 'Made Up Band'], ['Северный ветер', 'Никого Нет'], ['Low tide', 'Nobody Real'],
   ['Кот на крыше', 'Пример артиста'], ['Static bloom', 'Made Up Band'], ['Velvet static', 'Sample Artist'], ['Дым над рекой', 'Никого Нет']];
-/** A cover: two colors, a light and a few rings, as an uncomplicated PNG. */
-function cover(n) {
-  const side = 240;
-  const [a, b, c] = [[20 + (n * 53) % 90, 24 + (n * 31) % 70, 40 + (n * 71) % 120], [150 + (n * 37) % 100, 60 + (n * 83) % 150, 90 + (n * 29) % 160], [(n * 97) % side, (n * 41) % side]];
-  const rows = Buffer.alloc((side * 3 + 1) * side);
-  for (let y = 0; y < side; y++) {
-    for (let x = 0; x < side; x++) {
-      const far = Math.hypot(x - c[0], y - c[1]) / side;
-      const wave = 0.5 + 0.5 * Math.sin(far * (9 + n % 5 * 4) + Math.sin(x / 40 + n) * 1.5);
-      const t = Math.max(0, Math.min(1, 1.05 - far)) * (0.35 + 0.65 * wave);
-      for (let k = 0; k < 3; k++) rows[y * (side * 3 + 1) + 1 + x * 3 + k] = a[k] * 0.5 * (1 - t) + b[k] * t;
-    }
-  }
+/** An uncomplicated PNG. `bytes` a point: 3 colors, or 4 with how solid it is. */
+function png(width, height, bytes, point) {
+  const line = width * bytes + 1;
+  const rows = Buffer.alloc(line * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set(point(x, y), y * line + 1 + x * bytes);
   const crcs = Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xedb88320 ^ (i >>> 1) : i >>> 1; return i >>> 0; });
   const part = (name, data) => {
     const body = Buffer.concat([Buffer.from(name), data]);
-    const crc = Buffer.alloc(4); const size = Buffer.alloc(4);
-    crc.writeUInt32BE((body.reduce((v, x) => crcs[(v ^ x) & 255] ^ (v >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0);
+    const [size, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
     size.writeUInt32BE(data.length);
+    crc.writeUInt32BE((body.reduce((v, x) => crcs[(v ^ x) & 255] ^ (v >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0);
     return Buffer.concat([size, body, crc]);
   };
-  const head = Buffer.alloc(13); head.writeUInt32BE(side, 0); head.writeUInt32BE(side, 4); head.set([8, 2, 0, 0, 0], 8);
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, bytes === 4 ? 6 : 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', deflateSync(rows)), part('IEND', Buffer.alloc(0))]);
 }
+/** The sound of a track as SoundCloud draws it: a hole in a light sheet. */
+function wave(n) {
+  const loud = (x) => 0.25 + 0.6 * Math.abs(Math.sin(x / 70 + n)) * (0.55 + 0.45 * Math.abs(Math.sin(x / 9 + n * 3)));
+  return png(900, 100, 4, (x, y) => Math.abs(y - 50) < loud(x) * 50 ? [0, 0, 0, 0] : [239, 239, 239, 255]);
+}
+/** A cover: two colors, a light and a few rings. */
+function cover(n) {
+  const side = 240;
+  const [a, b, c] = [[20 + (n * 53) % 90, 24 + (n * 31) % 70, 40 + (n * 71) % 120], [150 + (n * 37) % 100, 60 + (n * 83) % 150, 90 + (n * 29) % 160], [(n * 97) % side, (n * 41) % side]];
+  return png(side, side, 3, (x, y) => {
+    const far = Math.hypot(x - c[0], y - c[1]) / side;
+    const rings = 0.5 + 0.5 * Math.sin(far * (9 + n % 5 * 4) + Math.sin(x / 40 + n) * 1.5);
+    const t = Math.max(0, Math.min(1, 1.05 - far)) * (0.35 + 0.65 * rings);
+    return a.map((v, k) => v * 0.5 * (1 - t) + b[k] * t);
+  });
+}
+const SAID = [['Sample listener', 'the best part'], ['Пример слушателя', 'под этот трек только ночью и ехать'], ['Made Up Fan', 'here it starts'],
+  ['Никто', 'на повторе третий день'], ['Nobody', 'who else came from the feed?'], ['Пример друга', 'бас решает']];
 export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
-  const world = { mode: 'ok', codes: new Map(), access: new Map(), refresh: new Map(), revoked: [], log: [], life: 3600 };
+  const world = { mode: 'ok', codes: new Map(), access: new Map(), refresh: new Map(), revoked: [], log: [], life: 3600, own: {} };
   const track = (who, i) => ({
-    kind: 'track', urn: `soundcloud:tracks:${who}${i}`, title: `${who} liked track ${i}`, user: { username: 'Fixture artist' },
+    kind: 'track', urn: `soundcloud:tracks:${who}${i}`, title: `${who} liked track ${i}`, user: { urn: 'soundcloud:users:bob', username: 'Fixture artist' },
+    waveform_url: `https://wave.sndcdn.com/${who}${i}_m.png`, comment_count: SAID.length, playback_count: 1200 + i, favoritings_count: 30 + i, reposts_count: 4,
     duration: 60_000 + i * 1000, permalink_url: `https://soundcloud.com/fixture/${who}-${i}`, artwork_url: null,
     access: i % 40 === 7 ? 'preview' : i % 40 === 9 ? 'blocked' : 'playable',
-    ...(who === 'demo' ? { title: DEMO[i % 12][0], user: { username: DEMO[i % 12][1] }, duration: 95_000 + (i * 47 % 180) * 1000, artwork_url: `https://i1.sndcdn.com/cover-${i}-large.png` } : {}),
+    ...(who === 'demo' ? { title: DEMO[i % 12][0], user: { urn: 'soundcloud:users:bob', username: DEMO[i % 12][1] }, duration: 95_000 + (i * 47 % 180) * 1000, artwork_url: `https://i1.sndcdn.com/cover-${i}-large.png` } : {}),
   });
   const grant = (who) => {
     const [a, r] = [`access-${who}-${randomBytes(9).toString('hex')}`, `refresh-${who}-${randomBytes(9).toString('hex')}`];
@@ -88,6 +102,8 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
     if (piece) return res.writeHead(200).end(Buffer.concat(Array(115).fill(FRAME)));
     const art = /^\/cover-(\d+)-\w+\.png$/.exec(url.pathname);
     if (art) return res.writeHead(200, { 'content-type': 'image/png' }).end(cover(Number(art[1])));
+    const loud = /^\/[a-z]+(\d+)_m\.png$/.exec(url.pathname);
+    if (loud) return res.writeHead(200, { 'content-type': 'image/png' }).end(wave(Number(loud[1])));
     const list = /^\/playlist\/(\w+)\.m3u8$/.exec(url.pathname);
     if (list) {
       const count = Math.ceil((60 + Number(/\d*$/.exec(list[1])[0])) / 3);
@@ -116,7 +132,11 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
       next.searchParams.set('cursor', at + n);
       return say(200, { collection: rows.slice(at, at + n), next_href: at + n < rows.length ? next.href : null });
     };
-    const likes = Array.from({ length: people[who] ?? 0 }, (_, i) => track(who, i)).filter((t) => allowed.includes(t.access));
+    // What this person changed: liked tracks, reposts and follows, newest first.
+    const own = world.own[who] ??= { loved: [], gone: [], reposts: [], follows: ['soundcloud:users:bob'], said: {} };
+    const found = (urn) => { const m = /^soundcloud:tracks:([a-z]+?)s?(\d+)$/.exec(urn); return m && track(m[1], Number(m[2])); };
+    const likes = [...own.loved.map(found), ...Array.from({ length: people[who] ?? 0 }, (_, i) => track(who, i))]
+      .filter((t) => allowed.includes(t.access) && !own.gone.includes(t.urn));
     const made = /^\/system-playlists\/(soundcloud:system-playlists:([\w-]+):(\w+)(?::(\d+))?)$/.exec(decodeURIComponent(url.pathname));
     const station = (urn, kind, of, no) => ({
       kind: 'system-playlist', urn, title: { 'new-for-you': 'Daily Drops', weekly: 'Weekly Wave', 'your-moods': `Your Mix ${no}` }[kind] ?? `${of} station`,
@@ -148,6 +168,50 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
       return say(404, {});
     }
     if (url.pathname === '/me/likes/tracks') return page(likes);
+    const path = decodeURIComponent(url.pathname);
+    const change = /^\/(likes\/tracks|reposts\/tracks|me\/followings)\/(soundcloud:(?:tracks|users):\w+)$/.exec(path);
+    if (change && req.method !== 'GET') {
+      const list = { 'likes/tracks': own.loved, 'reposts/tracks': own.reposts, 'me/followings': own.follows }[change[1]];
+      const at = list.indexOf(change[2]);
+      if (at >= 0) list.splice(at, 1);
+      if (change[1] === 'likes/tracks') own.gone = own.gone.filter((u) => u !== change[2]);
+      if (req.method !== 'DELETE') list.unshift(change[2]);
+      else if (change[1] === 'likes/tracks') own.gone.push(change[2]);
+      return say(req.method === 'DELETE' ? 200 : 201, { status: 'ok' });
+    }
+    if (path === '/me/followings') return page(own.follows.map((u) => person(u.split(':').pop())));
+    if (path === '/me/reposts/tracks') return page(own.reposts.map(found));
+    if (path === '/me/recently-played/tracks') return say(200, { collection: [0, 1, 2].map((i) => ({ ...track(who === 'demo' ? 'demo' : 'heard', i + 4), ...(who === 'demo' ? {} : { title: `heard elsewhere ${i}` }) })) });
+    if (path === '/me/feed/tracks') {
+      const [at, n] = [Number(url.searchParams.get('cursor') ?? 0), Number(url.searchParams.get('limit') ?? 50)];
+      const all = Array.from({ length: 70 }, (_, i) => ({ type: i % 5 ? 'track' : 'track-repost', created_at: '2026/12/26 08:00:00 +0000', origin: who === 'demo' ? track('demo', i + 2) : { ...track('feed', i), title: `feed track ${i}` } })).filter((m) => allowed.includes(m.origin.access));
+      return say(200, { collection: all.slice(at, at + n), next_href: at + n < all.length ? `https://api.soundcloud.com/me/feed/tracks?limit=${n}&cursor=${at + n}` : null });
+    }
+    const talk = /^\/tracks\/(soundcloud:tracks:\w+)\/comments$/.exec(path);
+    if (talk) {
+      const writer = (name, id) => ({ id, urn: `soundcloud:users:${id}`, username: name, avatar_url: null });
+      const said = own.said[talk[1]] ??= [];
+      if (req.method === 'POST') {
+        const { body, timestamp } = JSON.parse(text).comment;
+        if (!body?.trim()) return say(422, {});
+        said.unshift({ urn: `soundcloud:comments:9${said.length}`, body, timestamp, created_at: '2026/12/26 09:00:00 +0000', user: writer(`${who} (fixture)`, 1) });
+        return say(201, said[0]);
+      }
+      return page([...said, ...SAID.map(([name, body], i) => ({ urn: `soundcloud:comments:${i}`, body, timestamp: 2500 + i * 9000, created_at: `2026/12/${24 - i} 20:00:00 +0000`, user: writer(name, 50 + i) }))]);
+    }
+    const single = /^\/tracks\/(soundcloud:tracks:\w+)$/.exec(path);
+    if (single) return found(single[1]) ? say(200, found(single[1])) : say(404, {});
+    const set = /^\/playlists\/soundcloud:playlists:(\d+)(\/tracks)?$/.exec(path);
+    const sets = [1, 2, 3].map((n) => ({ urn: `soundcloud:playlists:${n}`, title: `Found list ${n}`, track_count: 5, user: person('bob'), permalink_url: `https://soundcloud.com/fixture/sets/list-${n}` }));
+    if (set?.[2]) return page([0, 1, 2, 3, 4].map((i) => ({ ...track('list', i + Number(set[1]) * 10), title: `list ${set[1]} track ${i}` })));
+    if (set) return say(200, sets[Number(set[1]) - 1]);
+    if (path === '/users') return page(Object.keys(people).map(person));
+    if (path === '/playlists') return page(sets);
+    if (path === '/resolve') {
+      const m = /fixture-(\w+)$|fixture\/sets\/list-(\d)$|fixture\/([a-z]+)-(\d+)$/.exec(url.searchParams.get('url') ?? '');
+      const to = !m ? null : m[1] ? `users/soundcloud:users:${m[1]}` : m[2] ? `playlists/soundcloud:playlists:${m[2]}` : `tracks/soundcloud:tracks:${m[3]}${m[4]}`;
+      return to ? say(302, { status: '302 - Found' }, { location: `https://api.soundcloud.com/${to}` }) : say(404, {});
+    }
     if (url.pathname === '/me/playlists') {
       return page([{ title: `${who} playlist`, permalink_url: `https://soundcloud.com/fixture/sets/${who}`, track_count: 2, tracks: [track(who, 1), track(who, 7)] }]);
     }

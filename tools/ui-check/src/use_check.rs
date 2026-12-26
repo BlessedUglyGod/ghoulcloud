@@ -38,7 +38,7 @@ fn files(d: &mut Desk) {
 fn listening(d: &mut Desk) {
     files(d);
     let l = d.app.state.lang;
-    d.key(Key::Num3);
+    d.key(Key::Num4);
     d.settle();
     assert_eq!(d.app.page, Page::Library);
     // Newest first: five, four, long, red, one.
@@ -224,7 +224,7 @@ fn favorites(d: &mut Desk) {
     d.app.account_data.as_mut().unwrap().next_likes =
         url::Url::parse("https://api.soundcloud.com/me/likes/tracks?cursor=x").ok();
     d.app.save();
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     let shown = d.app.views["likes-all"].rows.clone();
     assert_eq!(
@@ -300,7 +300,7 @@ fn favorites(d: &mut Desk) {
 }
 fn menu(d: &mut Desk) {
     let l = d.app.state.lang;
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     d.tap(d.text_bounds(tr(l, "Edit menu", "Изменить меню")).center());
     d.settle();
@@ -312,16 +312,16 @@ fn menu(d: &mut Desk) {
             plan.menu.top() + 7. + plan.step * (i + 0.5),
         )
     };
-    d.tick(0.02, vec![Input::PointerMoved(slot(2.))]);
-    d.tick(0.02, vec![pointer(slot(2.), true)]);
+    d.tick(0.02, vec![Input::PointerMoved(slot(3.))]);
+    d.tick(0.02, vec![pointer(slot(3.), true)]);
     for k in 1..=10 {
-        d.tick(0.02, vec![Input::PointerMoved(slot(2. - k as f32 * 0.2))]);
+        d.tick(0.02, vec![Input::PointerMoved(slot(3. - k as f32 * 0.3))]);
     }
     d.tick(0.02, vec![pointer(slot(0.), false)]);
     d.settle();
     assert_eq!(
         d.app.state.menu()[..3],
-        [Nav::Library, Nav::Home, Nav::Favorites]
+        [Nav::Library, Nav::Home, Nav::Feed]
     );
     assert!(d.app.menu_drag.is_none());
     // The same with the keyboard.
@@ -389,7 +389,7 @@ fn search(d: &mut Desk) {
         "search tape 1",
         "half a second after the last letter"
     );
-    d.key(Key::Num3);
+    d.key(Key::Num4);
     assert_eq!(d.app.page, Page::Search, "digits are text while typing");
     d.app.query.clear();
     d.app.token = None;
@@ -404,7 +404,7 @@ fn account(d: &mut Desk) {
         d.settle();
     };
     // Without a server and a key the app says so and offers no button that cannot work.
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     assert!(d
         .texts(tr(l, "Sign in with SoundCloud", "Войти в SoundCloud"))
@@ -487,7 +487,7 @@ fn account(d: &mut Desk) {
             true,
         ))
         .unwrap();
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     button(d, "Try again", "Повторить");
     assert_eq!(last(d), "refresh");
@@ -502,7 +502,7 @@ fn account(d: &mut Desk) {
         .unwrap();
     d.settle();
     assert!(d.app.account.is_none() && d.app.token.is_none());
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     assert!(d.app.views["likes-all"].rows.is_empty());
     assert!(d.app.state.tracks.iter().any(|t| t.id == saved.id));
@@ -515,7 +515,7 @@ fn account(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.views["likes-all"].rows.len(), 2);
     // Signing out and switching ask first.
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     button(d, "Sign out", "Выйти");
     assert_ne!(last(d), "sign out");
@@ -531,7 +531,7 @@ fn colors(d: &mut Desk) {
         d.tap(row_of(d, tr(l, en, ru)).center());
         d.settle();
     };
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     let delay = |d: &Desk| d.wake();
     press(d, "My own", "Свой цвет");
@@ -609,7 +609,7 @@ fn press(d: &mut Desk, en: &'static str, ru: &'static str) {
 }
 fn updates(d: &mut Desk) {
     d.app.state.discord.asked = true;
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     press(d, "Check now", "Проверить");
     assert_eq!(last(d), "check update");
@@ -629,7 +629,7 @@ fn together(d: &mut Desk) {
     let l = d.app.state.lang;
     d.app.state.discord.asked = true;
     files(d);
-    d.key(Key::Num4);
+    d.key(Key::Num5);
     d.settle();
     assert_eq!(d.app.page, Page::Together);
     assert!(
@@ -714,7 +714,7 @@ fn profiles(d: &mut Desk) {
     use ghoulcloud::{catalog::Shelf, together::Op};
     d.app.state.discord.asked = true;
     sign_in(&mut d.app);
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     press(d, "My profile", "Мой профиль");
     let me = "soundcloud:users:1".to_owned();
@@ -754,7 +754,7 @@ fn profiles(d: &mut Desk) {
 fn stations(d: &mut Desk) {
     d.app.state.discord.asked = true;
     sign_in(&mut d.app);
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     // A row's station: plays when it comes.
     let name = tr(
@@ -762,7 +762,7 @@ fn stations(d: &mut Desk) {
         "Station: similar tracks",
         "Станция: похожие треки",
     );
-    d.tap(d.named(name).center());
+    d.tap(d.first_named(name).center());
     d.settle();
     let Page::Station(urn) = d.app.page.clone() else {
         panic!("{:?}", d.app.page)
@@ -808,7 +808,7 @@ fn stations(d: &mut Desk) {
     d.settle();
     assert_eq!(last(d), format!("like true {own}"));
     d.app.station_liked(&own, true, Ok(()));
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     press(d, "Stations", "Станции");
     press(d, "Similar", "Similar");
@@ -831,13 +831,158 @@ fn stations(d: &mut Desk) {
     press(d, "Play", "Играть");
     assert_eq!(last(d), "load Slow signal, a sample title that is deliberately far too long for its row and must end with dots 30");
 }
+fn person(n: u32) -> ghoulcloud::catalog::Profile {
+    sample_profile(n, "sample writer")
+}
+fn social(d: &mut Desk) {
+    use ghoulcloud::catalog::{Comment, Deed, Place, TrackPage};
+    let l = d.app.state.lang;
+    d.app.state.discord.asked = true;
+    sign_in(&mut d.app);
+    // The feed is asked for when it is opened, once.
+    d.key(Key::Num2);
+    d.settle();
+    d.settle();
+    assert_eq!(log(d).iter().filter(|x| *x == "feed false").count(), 1);
+    let mut t = cloud(70);
+    t.facts.author = Some("soundcloud:users:9".into());
+    t.facts.comments = Some(1);
+    let page = TrackPage {
+        tracks: vec![t.clone(), cloud(71)],
+        next: None,
+    };
+    d.app.feed_came(Ok(page), false);
+    d.settle();
+    d.tap(row_of(d, &t.title).center());
+    assert_eq!(last(d), format!("load {}", t.title));
+    d.settle();
+    // A heart is a like on SoundCloud. It shows at once and goes away when SoundCloud refuses.
+    let urn = "soundcloud:tracks:70".to_owned();
+    let deed = Deed::Like(urn.clone());
+    assert!(!d.app.loved_there(&t));
+    let heart = tr(l, "Like on SoundCloud", "Лайкнуть на SoundCloud");
+    d.tap(d.named(heart).center());
+    assert_eq!(last(d), format!("deed {deed:?} true"));
+    assert!(d.app.loved_there(&t));
+    assert_eq!(d.app.account_data.as_ref().unwrap().likes[0].id, t.id);
+    d.app.deed_done(
+        deed,
+        true,
+        Some(t.clone()),
+        Err("Could not reach SoundCloud".into()),
+    );
+    assert!(!d.app.loved_there(&t));
+    assert_ne!(d.app.account_data.as_ref().unwrap().likes[0].id, t.id);
+    assert!(
+        d.app.state.tracks.is_empty(),
+        "nothing goes into the library"
+    );
+    d.tick(7., vec![]);
+    d.settle();
+    // The page of the track: its comments, one of our own, a jump to a moment.
+    d.app.open_track(&t.id);
+    d.settle();
+    d.settle();
+    let asked = format!("talk {} false", t.id);
+    assert_eq!(log(d).iter().filter(|x| **x == asked).count(), 1);
+    let line = |n: u32, at: u64| Comment {
+        urn: format!("soundcloud:comments:{n}"),
+        text: format!("sample words {n}"),
+        at: Some(at),
+        day: "25.12.2026".into(),
+        by: person(n),
+    };
+    d.app.talk_came(
+        t.id.clone(),
+        Ok((vec![line(1, 65_000), line(2, 1_000)], None)),
+    );
+    d.settle();
+    d.tap(d.named("1:05").center());
+    assert!(log(d).contains(&"seek 65".to_owned()));
+    d.tap(d.named(tr(l, "Pause (Space)", "Пауза (пробел)")).center());
+    d.settle();
+    let field = d.ctx.read_response(egui::Id::new("comment")).unwrap().rect;
+    d.tap(field.center());
+    d.tick(0.02, vec![]);
+    d.tick(0.04, vec![Input::Text("so good 7".into())]);
+    assert!(
+        matches!(d.app.page, Page::Track(_)),
+        "digits are words here"
+    );
+    press(d, "Send", "Отправить");
+    assert_eq!(last(d), format!("comment {} Some(65000) so good 7", t.id));
+    d.app.comment_sent(t.id.clone(), Ok(line(3, 65_000)));
+    assert!(d.app.social.draft.is_empty());
+    assert_eq!(d.app.social.talks[&t.id].rows[0].text, "sample words 3");
+    d.settle();
+    // To the author and back. A follow is one press.
+    press(d, "Sample artist", "Sample artist");
+    assert_eq!(d.app.page, Page::Profile("soundcloud:users:9".into()));
+    let x = person(9);
+    let s = d.app.account.clone().unwrap();
+    let sheet = ghoulcloud::catalog::Sheet {
+        people: vec![x.clone()],
+        ..Default::default()
+    };
+    d.app.visited(x.urn.clone(), None, Ok(sheet), s);
+    d.settle();
+    press(d, "Follow", "Подписаться");
+    let follow = Deed::Follow(x.urn.clone());
+    assert!(log(d).contains(&format!("deed {follow:?} true")));
+    d.settle();
+    press(d, "Following", "Ты подписан");
+    assert!(log(d).contains(&format!("deed {follow:?} false")));
+    press(d, "Back", "Назад");
+    assert_eq!(d.app.page, Page::Track(t.id.clone()));
+    // People and playlists for the same words, asked for only when their tab is opened.
+    d.app.token = Some(api::Session::default());
+    d.app.query = "night".into();
+    d.app.remote_query = "night".into();
+    d.app.jump(Page::Search);
+    d.settle();
+    assert!(!log(d).iter().any(|x| x.starts_with("find")));
+    press(d, "People", "Люди");
+    d.settle();
+    assert_eq!(last(d), "find People night");
+    d.app.social.waiting = 0;
+    d.app.social.people = ("night".into(), Arc::new(vec![x.clone()]));
+    d.settle();
+    press(d, "sample writer", "sample writer");
+    assert_eq!(d.app.page, Page::Profile(x.urn));
+    // A link in the search field opens its page.
+    d.app.query = "https://soundcloud.com/a/sets/b?si=1".into();
+    d.app.jump(Page::Search);
+    d.tick(0.6, vec![]);
+    assert_eq!(last(d), "link https://soundcloud.com/a/sets/b");
+    assert!(d.app.query.is_empty());
+    let list = "soundcloud:playlists:5".to_owned();
+    d.app.place_came(Ok(Place::List(list.clone())));
+    d.settle();
+    assert_eq!(d.app.page, Page::List(list.clone()));
+    assert!(log(d).contains(&format!("list {list} false")));
+    let about = serde_json::from_value(
+        serde_json::json!({"title": "Found list", "urn": list, "track_count": 2}),
+    )
+    .unwrap();
+    let page = TrackPage {
+        tracks: vec![cloud(80), cloud(81)],
+        next: None,
+    };
+    d.app.list_came(list, Ok((Some(about), page)));
+    d.settle();
+    press(d, "Play", "Играть");
+    assert_eq!(last(d), format!("load {}", cloud(80).title));
+    // Signing out leaves nothing of it.
+    d.app.silence_cloud();
+    assert!(d.app.social.feed.is_empty() && d.app.social.talks.is_empty());
+}
 fn restart(d: &mut Desk) {
     files(d);
     sign_in(&mut d.app);
     let likes = d.app.account_data.as_ref().unwrap().likes.clone();
     d.app.start(&likes, 3);
     d.app.queue_add(&likes[9]);
-    d.key(Key::Num2);
+    d.key(Key::Num3);
     d.settle();
     let area = d.plan().content;
     for _ in 0..5 {
@@ -888,7 +1033,7 @@ fn invitations(d: &mut Desk) {
     let l = d.app.state.lang;
     d.app.server = Some(api::Server);
     sign_in(&mut d.app);
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     let word = tr(l, "Invitations", "Приглашения");
     assert!(d.texts(word).is_empty(), "friends do not see the page");
@@ -981,6 +1126,9 @@ fn layout() {
                 Page::Invites,
                 Page::Together,
                 Page::Station("soundcloud:system-playlists:weekly:1".into()),
+                Page::Feed,
+                Page::Track("sc:soundcloud:tracks:1".into()),
+                Page::List("soundcloud:playlists:1".into()),
                 Page::Settings,
                 Page::Playlist(0),
                 Page::CloudPlaylist(0),
@@ -996,7 +1144,7 @@ fn layout() {
 }
 pub(super) fn run() {
     layout();
-    println!("PASS layout: 7 window sizes x EN/RU, 9 pages, no overlaps");
+    println!("PASS layout: 7 window sizes x EN/RU, 15 pages, no overlaps");
     for size in [(940, 600), (1280, 780)] {
         for lang in [Language::English, Language::Russian] {
             let new = || {
@@ -1018,9 +1166,10 @@ pub(super) fn run() {
             together(&mut new());
             profiles(&mut new());
             stations(&mut new());
+            social(&mut new());
             restart(&mut new());
             invitations(&mut new());
-            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, profiles, stations and selections, the same place after a restart, invitations for the owner only", size.0, size.1);
+            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, profiles, stations and selections, feed, likes, comments, follows, people, links, the same place after a restart, invitations for the owner only", size.0, size.1);
         }
     }
 }

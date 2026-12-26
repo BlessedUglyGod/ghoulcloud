@@ -83,7 +83,20 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 54] = [
+    const KNOWN: [(&str, &str); 58] = [
+        ("This link leads nowhere", "Эта ссылка никуда не ведёт."),
+        (
+            "This track cannot be played here",
+            "SoundCloud не даёт этот трек другим приложениям.",
+        ),
+        (
+            "SoundCloud did not take this comment",
+            "SoundCloud не принял этот комментарий.",
+        ),
+        (
+            "Comments: invalid response",
+            "Не удалось прочитать комментарии.",
+        ),
         (
             "SoundCloud has no station for this",
             "Для этого у SoundCloud нет станции.",

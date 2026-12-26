@@ -422,6 +422,7 @@ impl App {
                     .and_then(ghoulcloud::catalog::official_artwork_url)
                     .map(|u| u.to_string()),
                 source: Source::Demo,
+                facts: Default::default(),
             });
             zone(ui, art, ("common-art", item.key), |ui| {
                 self.track_art(ui, art.size(), p, i, &face)

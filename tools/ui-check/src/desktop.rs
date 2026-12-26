@@ -73,6 +73,8 @@ mod icons;
 mod invites;
 #[path = "lens.rs"]
 mod lens;
+#[path = "../../../src/desktop/letters.rs"]
+mod letters;
 #[path = "../../../src/desktop/motion.rs"]
 mod motion;
 #[path = "../../../src/desktop/pages.rs"]
@@ -83,6 +85,8 @@ mod profile_page;
 mod settings;
 #[path = "../../../src/desktop/shell.rs"]
 mod shell;
+#[path = "../../../src/desktop/social.rs"]
+mod social;
 #[path = "../../../src/desktop/station_page.rs"]
 mod station_page;
 #[path = "../../../src/desktop/theme.rs"]
@@ -95,6 +99,7 @@ mod track_rows;
 mod transport;
 use glass::*;
 use icons::*;
+use letters::readable;
 use theme::*;
 
 include!("../../../src/desktop/model.rs");
@@ -247,6 +252,41 @@ impl App {
         self.engine.did(format!("station {urn}"));
     }
     fn ask_liked_stations(&mut self) {}
+    fn ask_feed(&mut self, more: bool) {
+        self.engine.did(format!("feed {more}"));
+    }
+    fn ask_heard(&mut self) {}
+    fn ask_track(&mut self, id: &str) {
+        self.engine.did(format!("track {id}"));
+        self.social.track_trouble = "asked".into();
+    }
+    fn ask_talk(&mut self, id: &str, more: bool) {
+        self.social.talks.entry(id.into()).or_default().next = None;
+        self.engine.did(format!("talk {id} {more}"));
+    }
+    fn send_comment(&mut self, id: &str, at: Option<u64>) {
+        let text = self.social.draft.trim().to_owned();
+        self.engine.did(format!("comment {id} {at:?} {text}"));
+    }
+    fn ask_names(&mut self, what: &'static str) {
+        if self.social.asked.insert(what) {
+            self.engine.did(format!("names {what}"));
+        }
+    }
+    fn do_deed(&mut self, deed: ghoulcloud::catalog::Deed, on: bool, _: Option<Track>) {
+        self.engine.did(format!("deed {deed:?} {on}"));
+    }
+    fn ask_found(&mut self, what: social::Looking, query: &str) {
+        self.social.waiting += 1;
+        self.engine.did(format!("find {what:?} {query}"));
+    }
+    fn ask_list(&mut self, urn: &str, more: bool) {
+        self.engine.did(format!("list {urn} {more}"));
+    }
+    fn follow_link(&mut self, link: url::Url) {
+        self.engine.did(format!("link {link}"));
+    }
+    fn ask_wave(&mut self, _: &str, _: &str) {}
     fn ask_picks(&mut self) {
         self.engine.did("picks");
     }

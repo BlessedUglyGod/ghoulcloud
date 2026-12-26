@@ -209,6 +209,7 @@ fn cloud(i: usize) -> Track {
         artist: ["Sample artist", "Пример артиста"][i % 2].into(),
         seconds: Some(95 + i as u64 * 17),
         cover_url: None,
+        facts: Default::default(),
         source: Source::SoundCloud(format!("https://soundcloud.com/sample/{i}")),
     }
 }

@@ -1,6 +1,6 @@
 //! Provider-owned metadata parsing, URL validation, and portable fixture tests.
 //! This module has no network IO and does not ingest music or audio bytes.
-use crate::{Source, Track};
+use crate::{Facts, Source, Track};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -47,6 +47,7 @@ pub struct Profile {
 pub enum Shelf {
     #[default]
     Tracks,
+    Reposts,
     Likes,
     Playlists,
     Followers,
@@ -56,6 +57,7 @@ impl Shelf {
     pub fn path(self) -> &'static str {
         match self {
             Self::Tracks => "tracks",
+            Self::Reposts => "reposts/tracks",
             Self::Likes => "likes/tracks",
             Self::Playlists => "playlists",
             Self::Followers => "followers",
@@ -84,6 +86,160 @@ pub fn station_urn(s: &str) -> bool {
             && n.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b":-_".contains(&b))
     })
+}
+/// `soundcloud:KIND:NUMBER`, and nothing that could lead an address elsewhere.
+fn named(s: &str, kind: &str) -> bool {
+    s.strip_prefix("soundcloud:")
+        .and_then(|s| s.strip_prefix(kind))
+        .and_then(|s| s.strip_prefix(':'))
+        .is_some_and(|n| {
+            (1..=40).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+}
+pub fn track_urn(s: &str) -> bool {
+    named(s, "tracks")
+}
+pub fn playlist_urn(s: &str) -> bool {
+    named(s, "playlists")
+}
+/// What a listener can change on SoundCloud. Each of them happens only after a press.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Deed {
+    Like(String),
+    Repost(String),
+    Follow(String),
+    /// A playlist or a station.
+    LikeList(String),
+}
+impl Deed {
+    /// Where to send it. None for a name that is not one.
+    pub fn path(&self) -> Option<String> {
+        match self {
+            Self::Like(u) => track_urn(u).then(|| format!("/likes/tracks/{u}")),
+            Self::Repost(u) => track_urn(u).then(|| format!("/reposts/tracks/{u}")),
+            Self::Follow(u) => user_urn(u).then(|| format!("/me/followings/{u}")),
+            Self::LikeList(u) => {
+                (playlist_urn(u) || station_urn(u)).then(|| format!("/likes/playlists/{u}"))
+            }
+        }
+    }
+}
+/// Something on SoundCloud that a link leads to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Track(String),
+    User(String),
+    List(String),
+    Station(String),
+}
+/// The address SoundCloud answers with when it is asked about a link.
+pub fn place_of(address: &str) -> Option<Place> {
+    let url = https_without_userinfo(address)?;
+    if url.host_str() != Some(API_HOST) {
+        return None;
+    }
+    let path = url.path().replace("%3A", ":");
+    let (kind, urn) = path.strip_prefix('/')?.split_once('/')?;
+    let urn = if urn.starts_with("soundcloud:") {
+        urn.to_owned()
+    } else {
+        format!("soundcloud:{kind}:{urn}")
+    };
+    match kind {
+        "tracks" => track_urn(&urn).then_some(Place::Track(urn)),
+        "users" => user_urn(&urn).then_some(Place::User(urn)),
+        "playlists" => playlist_urn(&urn).then_some(Place::List(urn)),
+        "system-playlists" => station_urn(&urn).then_some(Place::Station(urn)),
+        _ => None,
+    }
+}
+/// A link to SoundCloud that was put into the search field.
+pub fn link_in(text: &str) -> Option<Url> {
+    let text = text.trim();
+    let whole = if text.starts_with("https://") {
+        text.to_owned()
+    } else {
+        format!("https://{}", text.strip_prefix("http://").unwrap_or(text))
+    };
+    let mut url = https_without_userinfo(&whole)?;
+    let ours = matches!(
+        url.host_str(),
+        Some("soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com")
+    );
+    // Secret links keep their key in the path, the rest of the address only counts visitors.
+    url.set_query(None);
+    url.set_fragment(None);
+    (ours && url.path().len() > 1).then_some(url)
+}
+/// A line somebody wrote under a track.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Comment {
+    pub urn: String,
+    pub text: String,
+    /// The moment of the track it is about, in milliseconds.
+    pub at: Option<u64>,
+    /// 25.12.2026
+    pub day: String,
+    pub by: Profile,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct ProviderComment {
+    pub urn: Option<String>,
+    pub id: Option<serde_json::Value>,
+    pub body: Option<String>,
+    #[serde(default)]
+    pub timestamp: Option<serde_json::Value>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    pub user: Option<ProviderUser>,
+}
+pub fn provider_comment(c: ProviderComment) -> Option<Comment> {
+    let text: String = c.body?.trim().chars().take(1000).collect();
+    let at = c.timestamp.and_then(|v| match v {
+        serde_json::Value::String(s) => s.parse().ok(),
+        v => v.as_u64(),
+    });
+    let day = c.created_at.unwrap_or_default();
+    let day: Vec<&str> = day.split([' ', 'T']).next()?.split(['/', '-']).collect();
+    (!text.is_empty()).then_some(Comment {
+        urn: c.urn.or(c.id.map(|v| v.to_string()))?,
+        text,
+        at,
+        day: match day[..] {
+            [y, m, d] => format!("{d}.{m}.{y}"),
+            _ => String::new(),
+        },
+        by: provider_user(c.user?)?,
+    })
+}
+/// A line of the feed. It may be about something other than a track.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Moment {
+    pub origin: Option<serde_json::Value>,
+}
+/// The feed of a listener. The next page loses the wish for playable tracks, so it is put back.
+pub fn feed_page(data: Collection<Moment>, endpoint: &str) -> TrackPage {
+    let (items, next) = data.into_parts();
+    let mut tracks = vec![];
+    for t in items
+        .into_iter()
+        .filter_map(|m| provider_track(serde_json::from_value::<ProviderTrack>(m.origin?).ok()?))
+    {
+        // The same track comes again with every repost.
+        if !tracks.iter().any(|x: &Track| x.id == t.id) {
+            tracks.push(t);
+        }
+    }
+    let next = next.as_deref().and_then(|u| api_next_url(u, endpoint));
+    TrackPage {
+        tracks,
+        next: next.map(|mut u| {
+            if !u.query_pairs().any(|(k, _)| k == "access") {
+                u.query_pairs_mut().append_pair("access", "playable");
+            }
+            u
+        }),
+    }
 }
 /// The station of a track in this app, by the track's id.
 pub fn track_station(id: &str) -> Option<String> {
@@ -196,9 +352,26 @@ pub struct ProviderTrack {
     /// playable, preview (a snippet, Go+ for most listeners) or blocked.
     #[serde(default)]
     pub access: Option<String>,
+    #[serde(default)]
+    pub waveform_url: Option<String>,
+    #[serde(default)]
+    pub playback_count: Option<u64>,
+    #[serde(default)]
+    pub favoritings_count: Option<u64>,
+    #[serde(default)]
+    pub reposts_count: Option<u64>,
+    #[serde(default)]
+    pub comment_count: Option<u64>,
+    #[serde(default)]
+    pub user_favorite: Option<bool>,
 }
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct ProviderPlaylist {
+    pub urn: Option<String>,
+    pub artwork_url: Option<String>,
+    pub user: Option<ProviderUser>,
+    pub likes_count: Option<u64>,
     pub title: Option<String>,
     pub permalink_url: Option<String>,
     pub track_count: Option<u64>,
@@ -226,6 +399,23 @@ impl ProviderPlaylist {
     }
     pub fn official_url(&self) -> Option<Url> {
         official_track_url(self.permalink_url.as_deref()?)
+    }
+    /// Its name on SoundCloud, when it is one that can be asked for.
+    pub fn name(&self) -> Option<&str> {
+        self.urn.as_deref().filter(|u| playlist_urn(u))
+    }
+    pub fn owner(&self) -> Option<Profile> {
+        self.user.clone().and_then(provider_user)
+    }
+    pub fn cover(&self) -> Option<String> {
+        let first = || {
+            self.tracks
+                .as_ref()?
+                .iter()
+                .find_map(|t| t.artwork_url.clone())
+        };
+        let art = self.artwork_url.clone().or_else(first)?;
+        official_artwork_url(&art).map(|u| u.to_string())
     }
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -283,6 +473,11 @@ pub fn official_artwork_url(s: &str) -> Option<Url> {
         _ => None,
     }
 }
+/// The picture of a track's loudness, from its own host.
+pub fn official_wave_url(s: &str) -> Option<Url> {
+    https_without_userinfo(s)
+        .filter(|u| u.host_str() == Some("wave.sndcdn.com") && u.path().ends_with(".png"))
+}
 /// Pagination URLs are returned by SoundCloud but treated as untrusted. Only the
 /// same HTTPS API origin and the expected endpoint may receive bearer tokens.
 pub fn api_next_url(s: &str, path: &str) -> Option<Url> {
@@ -310,9 +505,23 @@ pub fn provider_track(t: ProviderTrack) -> Option<Track> {
     let id = normalize_id(&t)?;
     let url = official_track_url(t.permalink_url.as_deref()?)?;
     let title = t.title.filter(|s| !s.trim().is_empty())?;
+    let author = t.user.clone().and_then(provider_user).map(|u| u.urn);
     Some(Track {
         id: format!("sc:{id}"),
         title,
+        facts: Facts {
+            author,
+            wave: t
+                .waveform_url
+                .as_deref()
+                .and_then(official_wave_url)
+                .map(|u| u.to_string()),
+            plays: t.playback_count,
+            likes: t.favoritings_count,
+            reposts: t.reposts_count,
+            comments: t.comment_count,
+            liked: t.user_favorite.unwrap_or(false),
+        },
         artist: t
             .user
             .and_then(|u| u.username)
@@ -408,6 +617,104 @@ mod tests {
             mixes.last().unwrap(),
             "soundcloud:system-playlists:your-moods:7:6"
         );
+    }
+    #[test]
+    fn a_track_brings_its_facts() {
+        let mut t = fixture();
+        t.user = serde_json::from_str(r#"{"id":7,"username":"x"}"#).ok();
+        t.waveform_url = Some("https://wave.sndcdn.com/abc_m.png".into());
+        t.comment_count = Some(3);
+        t.user_favorite = Some(true);
+        let f = provider_track(t.clone()).unwrap().facts;
+        assert_eq!(f.author.as_deref(), Some("soundcloud:users:7"));
+        assert_eq!(f.wave.as_deref(), Some("https://wave.sndcdn.com/abc_m.png"));
+        assert!(f.liked && f.comments == Some(3));
+        t.waveform_url = Some("https://evil.example/abc_m.png".into());
+        assert!(provider_track(t).unwrap().facts.wave.is_none());
+    }
+    #[test]
+    fn deeds_go_only_where_they_belong() {
+        let track = "soundcloud:tracks:1".to_owned();
+        assert_eq!(
+            Deed::Like(track.clone()).path().unwrap(),
+            "/likes/tracks/soundcloud:tracks:1"
+        );
+        assert_eq!(
+            Deed::Follow("soundcloud:users:2".into()).path().unwrap(),
+            "/me/followings/soundcloud:users:2"
+        );
+        assert!(Deed::LikeList("soundcloud:playlists:3".into())
+            .path()
+            .is_some());
+        assert!(Deed::LikeList(format!("{STATIONS}weekly:7"))
+            .path()
+            .is_some());
+        for bad in [
+            Deed::Follow(track.clone()),
+            Deed::LikeList(track),
+            Deed::Like("soundcloud:tracks:1/../../me".into()),
+            Deed::Repost("soundcloud:tracks:".into()),
+        ] {
+            assert!(bad.path().is_none(), "{bad:?}");
+        }
+    }
+    #[test]
+    fn links_lead_to_places() {
+        let place = |s: &str| place_of(&format!("https://api.soundcloud.com/{s}"));
+        assert_eq!(
+            place("users/soundcloud:users:5"),
+            Some(Place::User("soundcloud:users:5".into()))
+        );
+        assert_eq!(
+            place("tracks/9"),
+            Some(Place::Track("soundcloud:tracks:9".into()))
+        );
+        assert_eq!(
+            place("playlists/soundcloud%3Aplaylists%3A3"),
+            Some(Place::List("soundcloud:playlists:3".into()))
+        );
+        assert!(place("apps/1").is_none() && place("users/soundcloud:tracks:5").is_none());
+        assert!(place_of("https://evil.example/users/soundcloud:users:5").is_none());
+        for good in [
+            "https://soundcloud.com/a/b?si=1",
+            "soundcloud.com/a",
+            " http://on.soundcloud.com/AbC ",
+        ] {
+            assert!(link_in(good).is_some(), "{good}");
+        }
+        assert_eq!(
+            link_in("https://soundcloud.com/a/b?si=1#x")
+                .unwrap()
+                .as_str(),
+            "https://soundcloud.com/a/b"
+        );
+        for bad in [
+            "night drive",
+            "https://soundcloud.com/",
+            "https://evil.example/soundcloud.com/a",
+        ] {
+            assert!(link_in(bad).is_none(), "{bad}");
+        }
+    }
+    #[test]
+    fn comments_and_feed_are_read() {
+        let c = |json: &str| provider_comment(serde_json::from_str(json).unwrap());
+        let x = c(r#"{"urn":"soundcloud:comments:1","body":" nice ","timestamp":5316,"created_at":"2026/12/25 22:17:53 +0000","user":{"id":7,"username":"x"}}"#).unwrap();
+        assert_eq!(
+            (x.text.as_str(), x.at, x.day.as_str()),
+            ("nice", Some(5316), "25.12.2026")
+        );
+        let x = c(r#"{"id":2,"body":"a","timestamp":"77","user":{"id":7}}"#).unwrap();
+        assert_eq!((x.at, x.day.as_str()), (Some(77), ""));
+        assert!(c(r#"{"id":2,"body":"  ","user":{"id":7}}"#).is_none());
+        let track = r#"{"urn":"soundcloud:tracks:1","title":"a","access":"playable","permalink_url":"https://soundcloud.com/a/a"}"#;
+        let feed = format!(
+            r#"{{"collection":[{{"type":"track","origin":{track}}},{{"type":"track-repost","origin":{track}}},{{"type":"playlist","origin":{{"title":"p"}}}},{{"type":"x","origin":null}}],
+            "next_href":"https://api.soundcloud.com/me/feed/tracks?limit=5&cursor=5"}}"#
+        );
+        let page = feed_page(serde_json::from_str(&feed).unwrap(), "/me/feed/tracks");
+        assert_eq!(page.tracks.len(), 1);
+        assert!(page.next.unwrap().as_str().ends_with("&access=playable"));
     }
     #[test]
     fn next_pages_of_a_profile_stay_with_that_person() {

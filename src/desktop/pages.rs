@@ -58,6 +58,9 @@ impl App {
             Page::Profile(urn) => self.profile_page(ui, p, &urn),
             Page::ProfileList(urn, i) => self.profile_list_page(ui, p, &urn, i),
             Page::Station(urn) => self.station_page(ui, p, &urn),
+            Page::Feed => self.feed_page(ui, p),
+            Page::Track(id) => self.track_page(ui, p, &id),
+            Page::List(urn) => self.list_page(ui, p, &urn),
             Page::Settings => self.settings_page(ui, p),
             Page::Invites => self.invites_page(ui, p),
             Page::Queue => self.queue_page(ui, p),
@@ -104,16 +107,11 @@ impl App {
     }
     fn home_page(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
-        let recent = self.view("recent", (), |a| {
-            a.state
-                .recent
-                .iter()
-                .filter_map(|id| a.state.find(id).cloned())
-                .take(8)
-                .collect()
-        });
+        let recent = &self.state.recent;
+        let recent =
+            recent.iter().any(|id| self.state.find(id).is_some()) || !self.social.heard.is_empty();
         let likes = self.favorites(0, "");
-        if recent.is_empty() && likes.is_empty() && self.state.tracks.is_empty() {
+        if !recent && likes.is_empty() && self.state.tracks.is_empty() {
             self.welcome(ui, p);
             return;
         }
@@ -123,10 +121,7 @@ impl App {
             }
         });
         self.picks(ui, p);
-        if !recent.is_empty() {
-            part(ui, p, tr(l, "Recently played", "Недавно играло"));
-            self.rows(ui, p, &recent);
-        }
+        self.recently(ui, p);
         let first = self.view("home-likes", self.likes_key(), |_| {
             likes.iter().take(8).cloned().collect()
         });
@@ -138,7 +133,7 @@ impl App {
             {
                 self.jump(Page::Likes);
             }
-        } else if recent.is_empty() {
+        } else if !recent {
             let all = self.library_view(0, "");
             part(ui, p, tr(l, "Your library", "Твоя фонотека"));
             self.rows(ui, p, &all);
@@ -222,6 +217,22 @@ impl App {
                 "",
             );
             return;
+        }
+        if let Some(link) = ghoulcloud::catalog::link_in(&q).filter(|_| self.account.is_some()) {
+            // A link was put in: it leads straight to its page.
+            if self.query_at.is_none() && self.social.waiting == 0 {
+                self.query.clear();
+                self.follow_link(link);
+            }
+            empty(ui, p, tr(l, "Opening the link…", "Открываю ссылку…"), "");
+            return;
+        }
+        if self.account_data.is_some() {
+            self.search_tabs(ui, p);
+            if self.social.looking != social::Looking::Tracks {
+                self.found(ui, p, &q);
+                return;
+            }
         }
         if !mine.is_empty() {
             part(ui, p, tr(l, "In your collection", "В твоей коллекции"));

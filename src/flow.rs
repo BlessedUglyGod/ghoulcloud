@@ -272,6 +272,7 @@ mod tests {
             artist: "x".into(),
             seconds: None,
             cover_url: None,
+            facts: Default::default(),
             source: Source::SoundCloud("https://soundcloud.com/a/b".into()),
         };
         let mut f = Flow::default();

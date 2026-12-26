@@ -3,15 +3,17 @@
 use super::*;
 use egui::{pos2, vec2, Align2};
 use ghoulcloud::Nav;
-const KEYS: [egui::Key; 6] = [
+const KEYS: [egui::Key; 7] = [
     egui::Key::Num1,
     egui::Key::Num2,
     egui::Key::Num3,
     egui::Key::Num4,
     egui::Key::Num5,
     egui::Key::Num6,
+    egui::Key::Num7,
 ];
-const FIELDS: [&str; 11] = [
+const FIELDS: [&str; 12] = [
+    "comment",
     "invite-label",
     "invite-edit",
     "invite",
@@ -49,13 +51,18 @@ impl Plan {
         let rail = if narrow { 190. } else { 222. };
         let top = board.top() + if narrow { 72. } else { 78. };
         let player = Rect::from_min_max(
-            pos2(board.left() + 14., board.bottom() - 98.),
+            pos2(board.left() + 14., board.bottom() - 104.),
             pos2(board.right() - 14., board.bottom() - 14.),
         );
         let bottom = player.top() - 12.;
         let left = board.left() + 16.;
-        let step = if narrow { 42. } else { 46. };
-        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * 6. + 14.));
+        // Seven entries leave room for the playlists in a low window as well.
+        let step = match size.y {
+            y if y < 680. => 36.,
+            _ if narrow => 40.,
+            _ => 44.,
+        };
+        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * 7. + 14.));
         let lists = Rect::from_min_max(pos2(left, menu.bottom() + 10.), pos2(left + rail, bottom));
         let wide = size.x >= 1180. && deck_in_use;
         let side_w = (size.x * 0.21).clamp(258., 350.);
@@ -113,6 +120,7 @@ impl Plan {
 fn nav(lang: Language, n: Nav) -> (Page, &'static str, Icon) {
     match n {
         Nav::Home => (Page::Home, tr(lang, "Home", "Главная"), Icon::Home),
+        Nav::Feed => (Page::Feed, tr(lang, "Feed", "Лента"), Icon::Feed),
         Nav::Favorites => (Page::Likes, tr(lang, "Favorites", "Избранное"), Icon::Heart),
         Nav::Library => (
             Page::Library,
@@ -345,8 +353,9 @@ impl App {
                 if let Some(r) = plan.side {
                     self.side(ui, r, p);
                 }
-                self.playbar(ui, plan.player, p);
+                let time = self.playbar(ui, plan.player, p);
                 self.message(ui, &plan, p);
+                self.whisper(ui, &plan, time, p);
                 if self.together.calls.is_empty() {
                     self.ask_discord(ui, &plan, p);
                 }
@@ -590,9 +599,9 @@ impl App {
         let l = self.state.lang;
         surface(ui.painter(), r, p, Surface::Card);
         zone(ui, r.shrink(14.), "menu-editor", |ui| {
-            label(ui, tr(l, "Edit menu", "Правка меню"), 18., p.text);
-            // In a low window the two buttons matter more than the hint.
+            // In a low window the two buttons matter more than the words.
             if r.height() > 150. {
+                label(ui, tr(l, "Edit menu", "Правка меню"), 18., p.text);
                 label(
                     ui,
                     tr(
@@ -725,7 +734,8 @@ impl App {
                 });
         });
     }
-    /// The current cover and what comes next. Only in a window that is wide enough.
+    /// The current cover and what comes next. Only in a window that is wide enough. The name leads
+    /// to the page of the track, the author to the profile.
     fn side(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
         let l = self.state.lang;
         surface(ui.painter(), r, p, Surface::Card);
@@ -743,25 +753,8 @@ impl App {
         });
         let y = art.bottom() + 12.;
         let line = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), 26.));
-        let (title, by) = (track.title.as_str(), self.artist(&track));
-        fit(
-            ui.painter(),
-            line,
-            title,
-            19.,
-            700,
-            p.text,
-            Align2::LEFT_CENTER,
-        );
-        fit(
-            ui.painter(),
-            line.translate(vec2(0., 24.)),
-            by,
-            14.,
-            500,
-            p.soft,
-            Align2::LEFT_CENTER,
-        );
+        self.title_line(ui, line, &track, 19., p);
+        self.author_line(ui, line.translate(vec2(0., 24.)), &track, 14., p);
         let list = Rect::from_min_max(pos2(inner.left(), y + 62.), inner.max);
         if list.height() < 70. {
             return;

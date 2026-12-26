@@ -27,6 +27,7 @@ fn cover(s: &Station) -> Track {
         seconds: None,
         cover_url: first.and_then(|t| t.cover_url.clone()),
         source: Source::Demo,
+        facts: Default::default(),
     }
 }
 impl App {
