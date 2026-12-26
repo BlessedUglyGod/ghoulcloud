@@ -17,6 +17,9 @@ pub const APP_ID: &str = match option_env!("GHOULCLOUD_DISCORD_APP") {
     None => "",
 };
 
+/// Where the first button of every card leads: the page people get the app from.
+pub const PAGE: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud";
+
 /// Off until the listener turns it on. No Discord account data or token is ever stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -24,8 +27,9 @@ pub struct Prefs {
     pub enabled: bool,
     /// Off: friends see that GhoulCloud plays, without the title and artist.
     pub share_track: bool,
-    /// Where the card's button leads. Empty: no button.
+    /// The listener's own second button. Empty: only the first one. Discord takes no more than two.
     pub link: String,
+    pub label: String,
     /// The one question, whether to show the card, was answered.
     pub asked: bool,
 }
@@ -35,6 +39,7 @@ impl Default for Prefs {
             enabled: false,
             share_track: true,
             link: String::new(),
+            label: String::new(),
             asked: false,
         }
     }
@@ -50,6 +55,9 @@ impl Prefs {
             .then(|| url.to_string())
     }
 }
+
+/// Characters on a button.
+pub const LABEL: usize = 32;
 
 /// What the deck is really playing. Paused or stopped is `None` for the service.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,14 +111,19 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
             a["assets"]["large_image"] = json!(url.as_str());
         }
     }
+    let word = |ru: &str, en: &str| if russian { ru } else { en }.to_owned();
+    let mut buttons =
+        vec![json!({ "label": word("Скачать GhoulCloud", "Get GhoulCloud"), "url": PAGE })];
     if let Some(url) = prefs.link() {
-        let label = if russian {
-            "Скачать GhoulCloud"
+        let own: String = prefs.label.trim().chars().take(LABEL).collect();
+        let label = if own.is_empty() {
+            word("Открыть ссылку", "Open link")
         } else {
-            "Get GhoulCloud"
+            own
         };
-        a["buttons"] = json!([{ "label": label, "url": url }]);
+        buttons.push(json!({ "label": label, "url": url }));
     }
+    a["buttons"] = json!(buttons);
     a
 }
 pub fn set_activity(pid: u32, nonce: u64, activity: Option<&Value>) -> Value {
@@ -192,7 +205,8 @@ mod tests {
         assert_eq!(a["state"], "Fixture");
         assert_eq!(a["timestamps"]["start"], 1_000_000);
         assert_eq!(a["timestamps"]["end"], 1_090_000);
-        assert!(a.get("buttons").is_none(), "no link, no button");
+        assert_eq!(a["buttons"].as_array().unwrap().len(), 1);
+        assert_eq!(a["buttons"][0]["url"], PAGE);
     }
     #[test]
     fn private_mode_hides_the_track() {
@@ -226,8 +240,13 @@ mod tests {
         }
         p.link = "https://a.example/ghoulcloud".into();
         let a = activity(&now, &p, true);
-        assert_eq!(a["buttons"][0]["url"], "https://a.example/ghoulcloud");
-        assert!(a["buttons"][0]["label"].as_str().unwrap().chars().count() <= 32);
+        assert_eq!(a["buttons"][0]["url"], PAGE, "the first one never changes");
+        assert_eq!(a["buttons"][1]["url"], "https://a.example/ghoulcloud");
+        assert_eq!(a["buttons"][1]["label"], "Открыть ссылку");
+        p.label = format!("  {}", "Ы".repeat(50));
+        let a = activity(&now, &p, true);
+        assert_eq!(a["buttons"][1]["label"], "Ы".repeat(LABEL));
+        assert_eq!(a["buttons"].as_array().unwrap().len(), 2);
     }
     #[test]
     fn unknown_length_and_short_or_long_words() {

@@ -36,9 +36,6 @@ mod api {
             Some(format!("https://sign-in.example{path}"))
         }
     }
-    pub fn download_page() -> Option<String> {
-        None
-    }
     pub fn server() -> Option<Server> {
         None
     }
@@ -61,6 +58,7 @@ mod api {
     pub fn set_voice(_: Option<Session>) {}
 }
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const UPDATES: bool = true;
 
 #[path = "../../../src/desktop/controls.rs"]
 mod controls;
@@ -201,6 +199,15 @@ impl App {
     fn disconnect_account(&mut self) {
         self.engine
             .did(if self.switch { "switch" } else { "sign out" });
+    }
+    fn check_update(&mut self) {
+        self.engine.did("check update");
+    }
+    fn auto_updates(&mut self, on: bool) {
+        self.state.updates_off = !on;
+    }
+    fn restart_updated(&self, _: &egui::Context) {
+        self.engine.did("restart");
     }
     fn change_invites(&mut self, c: ghoulcloud::service::Change) {
         self.engine.did(format!("{c:?}"));

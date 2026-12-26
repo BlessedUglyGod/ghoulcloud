@@ -17,9 +17,6 @@ fn config() -> Option<String> {
     };
     std::fs::read_to_string(place.join("service.json")).ok()
 }
-pub fn download_page() -> Option<String> {
-    service::download_page(&config()?)
-}
 pub fn server() -> Option<Server> {
     let test = credentials::other_profile();
     service::server_address(&config()?, test.is_some()).map(Server)

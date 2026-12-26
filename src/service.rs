@@ -6,15 +6,7 @@ use url::Url;
 /// service.json next to the program. Only a public address, never a secret.
 #[derive(Deserialize)]
 struct Config {
-    #[serde(default)]
     server: String,
-    /// The download page for the button of the Discord card, once there is one.
-    #[serde(default)]
-    page: String,
-}
-pub fn download_page(json: &str) -> Option<String> {
-    let page = serde_json::from_str::<Config>(json).ok()?.page;
-    (!page.is_empty()).then_some(page)
 }
 /// `test` allows a server on this PC without https. Only a test profile may ask for it.
 pub fn server_address(json: &str, test: bool) -> Option<Url> {
@@ -196,12 +188,6 @@ mod tests {
         assert!(!v.invites[0].ended(v.now) && v.invites[1].ended(v.now));
         assert_eq!(v.invites[0].days_left(v.now), 2);
         assert_eq!(v.invites[0].days_left(99_999_999), 0);
-        assert_eq!(
-            download_page(r#"{"server":"https://a.example","page":"https://b.example/x"}"#)
-                .as_deref(),
-            Some("https://b.example/x")
-        );
-        assert!(download_page(r#"{"server":"https://a.example"}"#).is_none());
     }
     #[test]
     fn invitations_from_a_messenger() {

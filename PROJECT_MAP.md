@@ -1,4 +1,4 @@
-# GhoulCloud 0.8.0 · Project map
+# GhoulCloud 0.8.1 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -15,6 +15,7 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/flow.rs` | Rules of what plays next. Pure, tested |
 | `src/desktop/player.rs` | The audio thread. Moves on without the window. Self-test |
 | `src/desktop/media.rs` | Media keys, headset buttons, the Windows media panel. Presses go to the audio thread, not to the window |
+| `src/update.rs`, `src/desktop/updater.rs` | Updates: judging the note (pure, tested); fetching, signature, swapping the file |
 | `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |
 | `src/desktop/invites.rs` | The owner's invitations page |
 | `src/desktop/tape.rs` | One decoder for files: all formats, seek, length |
@@ -40,7 +41,7 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 - Account likes live in memory only. They must not reach `library.json`.
 - Redraws are requested, never constant. Check the idle test in `motion_check.rs` after touching motion.
 - User data: `%LOCALAPPDATA%\GhoulCloud`. Files `sc-app.dpapi` and `sc-account.dpapi` belong to one Windows user and are never packaged.
-- `service.json` (see `service.example.json`) next to the program holds the public server address. No secret may ever be added to it. Optional `page`: the download page for the button of the Discord card.
+- `service.json` (see `service.example.json`) next to the program holds the public server address. No secret may ever be added to it.
 - Catalog tracks saved in the app belong to an account (`State.owners`). Read tracks through `find`, `filtered` or `shown`, never straight from `tracks`.
 - `GHOULCLOUD_PROFILE` with a full path starts the app on another profile, next to the real one.
 

@@ -10,7 +10,7 @@ const KEYS: [egui::Key; 5] = [
     egui::Key::Num4,
     egui::Key::Num5,
 ];
-const FIELDS: [&str; 11] = [
+const FIELDS: [&str; 12] = [
     "invite-label",
     "invite-edit",
     "invite",
@@ -21,6 +21,7 @@ const FIELDS: [&str; 11] = [
     "rename",
     "client-id",
     "client-secret",
+    "discord-label",
     "discord-link",
 ];
 /// Every measure of the layout in one place, for the window and for the UI check.
@@ -216,6 +217,7 @@ impl App {
         let (now, seen, focused) =
             ctx.input(|i| (i.time, i.viewport().minimized != Some(true), i.focused));
         let p = self.palette(now);
+        self.tell_discord(ctx);
         if self.state.paint.moves() && seen {
             // Slow color needs few frames: fewer still when nobody works in this window.
             let calm = self.state.reduced_motion || !focused;
@@ -768,8 +770,6 @@ impl App {
         if let Some(yes) = answer {
             self.state.discord.asked = true;
             self.state.discord.enabled = yes;
-            self.discord
-                .set(self.discord_prefs(), l == Language::Russian);
             self.save();
         }
     }

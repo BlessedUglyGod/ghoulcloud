@@ -22,7 +22,7 @@ pub use credentials::{
     saved_key_path, self_test as protection_test, windows_speaks_russian, SavedCredentials,
 };
 pub use oauth_win::login_account;
-pub use service_win::{download_page, login as login_on_server, server, Server};
+pub use service_win::{login as login_on_server, server, Server};
 #[derive(Deserialize)]
 struct Token {
     access_token: String,

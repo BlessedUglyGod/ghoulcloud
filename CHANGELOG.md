@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.8.1 · 2026-12-26 · Updates, Discord buttons
+- Updates by itself: finds a new version, fetches one file, checks its signature and puts it in place while the music plays. It runs from the next start, or at once with Restart now. Can be switched off in Settings.
+- Not during a full-screen game. A damaged or foreign file is refused, and a version that does not start on the PC never replaces the working one.
+- The Discord card has two buttons. The first always leads to the GhoulCloud page. The second is yours: own text, own link.
+- The app can be downloaded from the [GhoulCloud page](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud) and from Releases.
+- Versions before 0.8.1 do not update themselves: download this one by hand, once.
+
 ## 0.8.0 · 2026-12-25 · Keys, colors, invitations
 - Media keys and headset buttons: pause, next, previous, also while the window is minimized. Pause twice within 0.45 s is the next track. The track stands in the Windows media panel.
 - Your own color for the whole app, menu included: one color, a gradient, two colors that flow, or RGB, at five speeds. Words on buttons stay readable with any color.

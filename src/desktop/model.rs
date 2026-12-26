@@ -35,6 +35,8 @@ enum Event {
     LoginPage(String),
     AccountDisconnected(Result<(), String>),
     Invites(Result<ghoulcloud::service::Invites, String>),
+    /// The version ready for the next start, and whether nobody asked for the check.
+    Update(Result<Option<String>, String>, bool),
 }
 /// The place of SoundCloud's logo among the covers.
 const LOGO: &str = "soundcloud-logo";
@@ -45,6 +47,7 @@ struct Busy {
     account: bool,
     search: bool,
     invites: bool,
+    update: bool,
 }
 struct InviteNew {
     label: String,
@@ -123,6 +126,9 @@ struct App {
     invites_ended: bool,
     /// Whether Discord runs here. Looked up once, for the one question about it.
     discord_here: Option<bool>,
+    /// The card settings the Discord thread knows.
+    told: ghoulcloud::presence::Prefs,
+    update: Option<Result<Option<String>, String>>,
     importing: bool,
     covers: HashMap<String, Option<egui::TextureHandle>>,
     cover_inflight: HashSet<String>,
@@ -133,6 +139,8 @@ impl App {
     fn blank(state: State, path: PathBuf, engine: Engine, discord: Discord) -> Self {
         let (sender, events) = mpsc::channel();
         Self {
+            told: state.discord.clone(),
+            update: None,
             state,
             path,
             page: Page::Home,
@@ -204,13 +212,18 @@ impl App {
             palette(self.state.theme)
         }
     }
-    /// Settings for the card, with the common download page where none of one's own is set.
-    fn discord_prefs(&self) -> ghoulcloud::presence::Prefs {
-        let mut p = self.state.discord.clone();
-        if p.link.trim().is_empty() {
-            p.link = api::download_page().unwrap_or_default();
+    /// Tells the card about new settings, but not about half-typed ones.
+    fn tell_discord(&mut self, ctx: &egui::Context) {
+        let typing = ctx.memory(|m| {
+            m.focused().is_some_and(|f| {
+                ["discord-label", "discord-link"].iter().any(|i| f == egui::Id::new(i))
+            })
+        });
+        if !typing && self.told != self.state.discord {
+            self.told = self.state.discord.clone();
+            self.discord
+                .set(self.told.clone(), self.state.lang == Language::Russian);
         }
-        p
     }
     fn say(&mut self, en: &'static str, ru: &'static str) {
         self.status = tr(self.state.lang, en, ru).into();

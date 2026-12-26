@@ -174,6 +174,15 @@ impl App {
                     Err(e) => self.status = words(l, &e),
                 }
             }
+            Event::Update(result, quiet) => {
+                if !quiet {
+                    self.busy.update = false;
+                }
+                if let Ok(Some(v)) = &result {
+                    self.status = ready_next(l, v);
+                }
+                self.update = Some(result);
+            }
             Event::Invites(result) => {
                 self.busy.invites = false;
                 match result {
@@ -308,6 +317,7 @@ impl eframe::App for App {
             || self.busy.account
             || self.busy.search
             || self.busy.invites
+            || self.busy.update
             || self.importing
             || !self.cover_inflight.is_empty()
         {

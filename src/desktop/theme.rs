@@ -80,7 +80,7 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 42] = [
+    const KNOWN: [(&str, &str); 47] = [
         (
             "The file was moved or deleted",
             "файл переместили или удалили",
@@ -160,6 +160,26 @@ pub(super) fn words(lang: Language, s: &str) -> String {
             "Windows не дала приложению дождаться браузера.",
         ),
         ("Profile", "Профиль SoundCloud"),
+        (
+            "Could not reach GitHub",
+            "Нет связи с GitHub, обновление не проверено.",
+        ),
+        (
+            "The update is damaged or not genuine",
+            "Обновление повреждено или не от автора, оно не установлено.",
+        ),
+        (
+            "The new version does not start on this PC",
+            "Новая версия не запускается на этом ПК, осталась прежняя.",
+        ),
+        (
+            "The program folder cannot be written",
+            "Папка программы закрыта для записи, обновить не получилось.",
+        ),
+        (
+            "This build does not update itself",
+            "Эта сборка сама не обновляется.",
+        ),
         ("Only the owner can do this", "Это может только владелец."),
         (
             "This invitation is gone already",
@@ -252,5 +272,12 @@ pub(super) fn native_icon() -> egui::IconData {
         rgba,
         width: 64,
         height: 64,
+    }
+}
+/// About an update that waits.
+pub(super) fn ready_next(l: Language, version: &str) -> String {
+    match l {
+        Language::Russian => format!("Версия {version} готова и включится при следующем запуске."),
+        _ => format!("Version {version} is ready and starts next time."),
     }
 }

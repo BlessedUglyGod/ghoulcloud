@@ -5,6 +5,7 @@ pub mod oauth;
 pub mod paint;
 pub mod presence;
 pub mod service;
+pub mod update;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -87,6 +88,7 @@ pub struct State {
     pub discord: presence::Prefs,
     /// The listener's own colors. The three ready glasses stay in `theme`, so older versions still read the file.
     pub paint: paint::Paint,
+    pub updates_off: bool,
     /// Catalog tracks saved here, and the account that saved each. The account is a one-way label.
     pub owners: HashMap<String, String>,
     /// The first sign-in went through, so no invitation is asked for again.
@@ -143,6 +145,7 @@ impl Default for State {
             nav: vec![],
             discord: presence::Prefs::default(),
             paint: paint::Paint::default(),
+            updates_off: false,
             owners: HashMap::new(),
             member: false,
             viewer: None,

@@ -61,12 +61,15 @@ mod theme;
 mod track_rows;
 #[path = "desktop/transport.rs"]
 mod transport;
+#[path = "desktop/updater.rs"]
+mod updater;
 use discord::{Discord, Link};
 use glass::*;
 use icons::*;
 pub use player::{self_test, stream_test};
 use player::{Deck, Engine, Note};
 use theme::*;
+use updater::UPDATES;
 
 include!("desktop/model.rs");
 
@@ -132,13 +135,11 @@ impl App {
         };
         fonts(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
-        let mut card = state.discord.clone();
-        if card.link.trim().is_empty() {
-            card.link = api::download_page().unwrap_or_default();
-        }
-        let discord = Discord::new(card, state.lang == Language::Russian, move || {
-            ctx.request_repaint()
-        });
+        let discord = Discord::new(
+            state.discord.clone(),
+            state.lang == Language::Russian,
+            move || ctx.request_repaint(),
+        );
         let teller = discord.teller();
         let ctx = cc.egui_ctx.clone();
         let keys = Arc::new(std::sync::OnceLock::<media::Keys>::new());
@@ -159,6 +160,7 @@ impl App {
         }
         let mut app = Self::blank(state, path, engine, discord);
         app.status = status;
+        app.watch_updates(cc.egui_ctx.clone());
         if app.server.is_some() {
             app.restore_account();
         } else if api::saved_key_path().is_some_and(|p| p.is_file()) {
@@ -184,7 +186,7 @@ impl App {
     }
 }
 pub fn run() -> eframe::Result<()> {
-    let Some(_instance) = single_instance::InstanceGuard::try_acquire() else {
+    let Some(instance) = single_instance::InstanceGuard::try_acquire() else {
         single_instance::show_running(TITLE);
         return Ok(());
     };
@@ -196,9 +198,12 @@ pub fn run() -> eframe::Result<()> {
             .with_icon(native_icon()),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "GhoulCloud",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    )
+    );
+    drop(instance);
+    updater::go_on();
+    result
 }

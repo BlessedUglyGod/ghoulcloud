@@ -5,6 +5,10 @@ mod desktop;
 fn main() -> eframe::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
+    // Asked by an update: can this file start on this PC?
+    if first.as_deref() == Some(std::ffi::OsStr::new("--probe")) {
+        return Ok(());
+    }
     if first.as_deref() == Some(std::ffi::OsStr::new("--stream-test")) {
         if let Some(path) = args.next() {
             if let Err(e) = desktop::stream_test(std::path::Path::new(&path)) {

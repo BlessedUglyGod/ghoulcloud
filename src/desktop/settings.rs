@@ -348,8 +348,7 @@ impl App {
                     if button(ui, n, p, self.state.lang == t).clicked() {
                         self.state.lang = t;
                         self.save();
-                        self.discord
-                            .set(self.discord_prefs(), t == Language::Russian);
+                        self.discord.set(self.told.clone(), t == Language::Russian);
                     }
                 }
             });
@@ -371,6 +370,7 @@ impl App {
             });
         });
         self.discord_card(ui, p);
+        self.version_card(ui, p);
         panel(ui, p, |ui| {
             label(ui, tr(l, "Keys", "Клавиши"), 20., p.text);
             for (k, what) in [
@@ -401,7 +401,6 @@ impl App {
                     label(ui, what, 14., p.text);
                 });
             }
-            label(ui, format!("GhoulCloud {VERSION}"), 13., p.soft);
         });
         self.catalog_card(ui, p);
     }
@@ -454,6 +453,44 @@ impl App {
         if self.dirty && !ui.input(|i| i.pointer.any_down()) {
             self.save();
         }
+    }
+    fn version_card(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        panel(ui, p, |ui| {
+            label(ui, format!("GhoulCloud {VERSION}"), 20., p.text);
+            if !UPDATES {
+                return;
+            }
+            ui.horizontal_wrapped(|ui| {
+                let auto = !self.state.updates_off;
+                let name = tr(l, "Update automatically", "Обновлять автоматически");
+                if switch(ui, "updates", name, auto, p) {
+                    self.auto_updates(!auto);
+                }
+                if matches!(self.update, Some(Ok(Some(_)))) {
+                    let name = tr(l, "Restart now", "Перезапустить сейчас");
+                    if button(ui, name, p, true).clicked() {
+                        self.restart_updated(ui.ctx());
+                    }
+                } else if self.busy.update {
+                    ui.spinner();
+                } else if button(ui, tr(l, "Check now", "Проверить"), p, false).clicked() {
+                    self.check_update();
+                }
+                if button(ui, tr(l, "What is new", "Что нового"), p, false).clicked() {
+                    let _ = api::open_page("https://github.com/BlessedUglyGod/ghoulcloud/releases");
+                }
+            });
+            let text = match &self.update {
+                None => return,
+                Some(Ok(None)) => {
+                    tr(l, "This is the newest version.", "Это последняя версия.").into()
+                }
+                Some(Ok(Some(v))) => ready_next(l, v),
+                Some(Err(e)) => words(l, e),
+            };
+            label(ui, text, 14., p.soft);
+        });
     }
     fn discord_card(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
@@ -509,11 +546,35 @@ impl App {
                 }
             };
             label(ui, state, 14., p.soft);
-            // The common page is in the package. Only the owner tries out another one.
-            if !next.enabled || !self.owner() {
+            if !next.enabled {
                 return;
             }
+            label(
+                ui,
+                tr(
+                    l,
+                    "The first button of the card leads to the GhoulCloud page. The second one is yours. Discord shows them to other people only, not to you.",
+                    "Первая кнопка карточки ведёт на страницу GhoulCloud. Вторая твоя. Discord показывает их только другим людям, себе ты их не увидишь.",
+                ),
+                14.,
+                p.soft,
+            );
             let w = (ui.available_width() - 128.).clamp(120., 460.);
+            line(
+                ui,
+                p,
+                tr(l, "Button text", "Текст кнопки"),
+                |ui| {
+                    let hint = tr(l, "Up to 32 characters", "До 32 символов");
+                    if field(ui, "discord-label", &mut next.label, hint, p, w, false).changed() {
+                        next.label = next
+                            .label
+                            .chars()
+                            .take(ghoulcloud::presence::LABEL)
+                            .collect();
+                    }
+                },
+            );
             line(
                 ui,
                 p,
@@ -538,12 +599,14 @@ impl App {
         if next != self.state.discord {
             next.asked = true;
             self.state.discord = next;
-            self.discord
-                .set(self.discord_prefs(), l == Language::Russian);
             self.dirty = true;
         }
         // Typing is saved once, when the field is left.
-        let typing = ui.memory(|m| m.focused() == Some(egui::Id::new("discord-link")));
+        let typing = ui.memory(|m| {
+            ["discord-label", "discord-link"]
+                .iter()
+                .any(|i| m.focused() == Some(egui::Id::new(i)))
+        });
         if self.dirty && !typing && !ui.input(|i| i.pointer.any_down()) {
             self.save();
         }
