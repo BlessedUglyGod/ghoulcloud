@@ -105,6 +105,11 @@ export function together(o) {
     const c = room.now;
     return c ? Math.max(0, c.at + (c.playing ? now() - c.since : 0)) : 0;
   };
+  /** The list somebody started goes on by itself: two of its tracks always wait in the queue. */
+  function fill(room) {
+    room.rest = (room.rest ?? []).slice(0, Math.max(0, TRACKS - size(room)));
+    while (room.rest.length && size(room) < 2) room.queue.push({ key: ++room.keys, auto: true, track: room.rest.shift() });
+  }
   function begin(room, t) {
     room.turn++;
     room.failed = [];
@@ -148,9 +153,26 @@ export function together(o) {
         return { key, title: text(i.title, 120) || '?', tracks: i.tracks.map(track), next: 0 };
       });
       if (room.queue.length + items.length > ITEMS || size({ queue: items }) + size(room) > TRACKS) throw new Stop(409, 'queue_full');
+      if (b.after !== undefined) {
+        if (!Array.isArray(b.after) || b.after.length > 200) throw bad();
+        // Another list: what the last one put here goes, what people put here stays.
+        room.rest = b.after.map(track);
+        room.queue = room.queue.filter((i) => !i.auto);
+      }
+      const own = room.queue.findIndex((i) => i.auto);
       if (b.first || b.play) room.queue.unshift(...items);
-      else room.queue.push(...items);
+      else room.queue.splice(own < 0 ? room.queue.length : own, 0, ...items);
       if (b.play || !room.now) advance(room);
+    },
+    /** Similar tracks, found by one of the listeners when the list runs out. The first answer counts. */
+    more(room, b) {
+      if (!Array.isArray(b.tracks) || !b.tracks.length || b.tracks.length > 200) throw bad();
+      const found = b.tracks.map(track);
+      const here = [room.now?.track ?? room.past.at(-1), ...room.queue.map((i) => i.track)];
+      if (size(room) + (room.rest?.length ?? 0) > 1 || !here.some((t) => t?.urn === b.seed)) return;
+      room.rest = [...(room.rest ?? []), ...found];
+      fill(room);
+      if (!room.now) advance(room);
     },
     remove(room, b) {
       room.queue = room.queue.filter((i) => i.key !== b.key);
@@ -158,7 +180,9 @@ export function together(o) {
     move(room, b) {
       const from = room.queue.findIndex((i) => i.key === b.key);
       if (from < 0 || !at(b.to, room.queue.length - 1)) return;
-      room.queue.splice(b.to, 0, room.queue.splice(from, 1)[0]);
+      const [item] = room.queue.splice(from, 1);
+      delete item.auto; // somebody chose its place
+      room.queue.splice(b.to, 0, item);
     },
     jump(room, b) {
       const from = room.queue.findIndex((i) => i.key === b.key);
@@ -184,7 +208,7 @@ export function together(o) {
       if (b.turn !== room.turn) return;
       if (room.now && place(room) >= 4000 || !room.past.length) return ops.seek(room, { turn: room.turn, ms: 0 });
       const t = room.past.pop();
-      if (room.now) room.queue.unshift({ key: ++room.keys, track: room.now.track });
+      if (room.now) room.queue.unshift({ key: ++room.keys, auto: true, track: room.now.track });
       room.now = null;
       begin(room, t);
     },
@@ -259,9 +283,11 @@ export function together(o) {
       const room = rooms.get(p.room);
       if (!room) throw new Stop(404, 'no_session');
       if (!Object.hasOwn(ops, b.op)) throw bad();
-      const rev = JSON.stringify([room.queue, room.now, room.turn, room.jump]);
+      const mark = () => JSON.stringify([room.queue, room.now, room.turn, room.jump, room.rest]);
+      const rev = mark();
       ops[b.op](room, b, user);
-      if (rev !== JSON.stringify([room.queue, room.now, room.turn, room.jump])) await keep(room);
+      fill(room);
+      if (rev !== mark()) await keep(room);
     }
     if (b.op !== 'hello') wake(everybody().filter((u) => u !== user || b.op !== 'decline'));
     return view(user, p);

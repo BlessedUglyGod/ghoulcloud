@@ -5,7 +5,11 @@ use super::{
     discord::{Room as Card, Teller},
     player::{Hand, Press},
 };
-use ghoulcloud::together::{Act, Follower, Op, View};
+use ghoulcloud::{
+    flow,
+    together::{Act, Follower, Op, Song, View},
+    Track,
+};
 use serde_json::{json, Value};
 use std::{
     sync::{mpsc, Arc, Mutex},
@@ -26,6 +30,7 @@ enum Msg {
     Ask(Op),
     Press(Press),
     Answer(Kind, Result<View, String>),
+    Found(String, Vec<Track>),
     Quit,
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -65,6 +70,10 @@ impl Party {
             failures: 0,
             again: None,
             fresh: true,
+            heard: vec![],
+            short: None,
+            sought: None,
+            touched: Instant::now(),
         };
         let thread = thread::Builder::new()
             .name("party".into())
@@ -129,6 +138,13 @@ struct Worker {
     again: Option<Instant>,
     /// The next question brings the name and wants an answer at once.
     fresh: bool,
+    /// What this session played, newest last.
+    heard: Vec<Track>,
+    /// Since when less than two tracks are left, and the turn in which similar ones were asked for.
+    short: Option<Instant>,
+    sought: Option<u64>,
+    /// When this listener last did something in the session.
+    touched: Instant,
 }
 impl Worker {
     fn run(mut self) {
@@ -142,12 +158,23 @@ impl Worker {
             match self.rx.recv_timeout(wait) {
                 Ok(Msg::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Ok(Msg::Me(me)) => self.become_me(me),
-                Ok(Msg::Ask(op)) => self.ask(op),
-                Ok(Msg::Press(p)) => self.press(p),
+                Ok(Msg::Ask(op)) => {
+                    self.touched = Instant::now();
+                    self.ask(op);
+                }
+                Ok(Msg::Press(p)) => {
+                    self.touched = Instant::now();
+                    self.press(p);
+                }
+                Ok(Msg::Found(seed, tracks)) => {
+                    let tracks = tracks.iter().filter_map(Song::of).take(50).collect();
+                    self.ask(Op::More { seed, tracks });
+                }
                 Ok(Msg::Answer(kind, answer)) => self.answer(kind, answer),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             self.follow();
+            self.look_for_more();
         }
         // Say goodbye, but never keep the window from closing.
         if let (Some(me), Some(_)) = (self.me.take(), &self.view.room) {
@@ -250,6 +277,9 @@ impl Worker {
         let (was, is) = (self.view.room.is_some(), view.room.is_some());
         if !was && is {
             self.follower = Follower::default();
+            self.heard.clear();
+            (self.short, self.sought) = (None, None);
+            self.touched = Instant::now();
             let back = self.back.clone();
             self.hand.take(Some(Box::new(move |p| {
                 let _ = back.send(Msg::Press(p));
@@ -270,6 +300,52 @@ impl Worker {
                 (self.wake)();
             }
         }
+    }
+    /// The list runs out: the first of the listeners finds similar tracks for everybody, the next
+    /// one only when that brought nothing. Who has not touched the session for hours does not.
+    fn look_for_more(&mut self) {
+        let Some(room) = &self.view.room else { return };
+        let Some(now) = room.now.as_ref().and_then(|n| n.track.track()) else {
+            return;
+        };
+        if self.heard.last().is_none_or(|t| t.id != now.id) {
+            self.heard.push(now.clone());
+            if self.heard.len() > 50 {
+                self.heard.remove(0);
+            }
+        }
+        let queue = self.view.queue();
+        let left = |i: &ghoulcloud::together::Item| if i.track.is_some() { 1 } else { i.left };
+        if queue.iter().map(left).sum::<usize>() > 1 {
+            self.short = None;
+            return;
+        }
+        let since = self.short.get_or_insert_with(Instant::now).elapsed();
+        let place = room.members.iter().position(|m| m.id == self.view.id);
+        if since < Duration::from_secs(8 * place.unwrap_or(0) as u64)
+            || self.sought == Some(room.turn)
+            || self.touched.elapsed() >= api::rest()
+        {
+            return;
+        }
+        self.sought = Some(room.turn);
+        let ahead: Vec<Track> = queue
+            .iter()
+            .filter_map(|i| i.track.as_ref()?.track())
+            .collect();
+        let seeds = flow::seeds(&now, &ahead, &self.heard);
+        let known = self.heard.iter().chain(&ahead).map(|t| t.id.clone());
+        let known: Vec<String> = known.collect();
+        let Some(seed) = seeds.first().and_then(|s| s.strip_prefix("sc:")) else {
+            return;
+        };
+        let (seed, back) = (seed.to_owned(), self.back.clone());
+        let work = move || {
+            if let Ok(found) = api::similar(&seeds, &known) {
+                let _ = back.send(Msg::Found(seed, found));
+            }
+        };
+        let _ = thread::Builder::new().name("similar".into()).spawn(work);
     }
     fn follow(&mut self) {
         let Some(room) = self.view.room.clone() else {

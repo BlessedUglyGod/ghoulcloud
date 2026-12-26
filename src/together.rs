@@ -159,19 +159,54 @@ pub enum Add {
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Op {
     Open,
-    Join { code: String },
+    Join {
+        code: String,
+    },
     Leave,
-    Call { id: String },
-    Decline { id: String },
-    Add { items: Vec<Add>, play: bool },
-    Remove { key: u64 },
-    Move { key: u64, to: usize },
-    Jump { key: u64 },
-    Playing { on: bool },
-    Seek { turn: u64, ms: u64 },
-    Next { turn: u64 },
-    Back { turn: u64 },
-    Failed { turn: u64 },
+    Call {
+        id: String,
+    },
+    Decline {
+        id: String,
+    },
+    Add {
+        items: Vec<Add>,
+        play: bool,
+        /// The rest of the list it was started from. It goes on by itself.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        after: Option<Vec<Song>>,
+    },
+    /// Similar tracks for `seed`, when little is left.
+    More {
+        seed: String,
+        tracks: Vec<Song>,
+    },
+    Remove {
+        key: u64,
+    },
+    Move {
+        key: u64,
+        to: usize,
+    },
+    Jump {
+        key: u64,
+    },
+    Playing {
+        on: bool,
+    },
+    Seek {
+        turn: u64,
+        ms: u64,
+    },
+    Next {
+        turn: u64,
+    },
+    Back {
+        turn: u64,
+    },
+    Failed {
+        turn: u64,
+    },
 }
 
 /// What the deck does at this moment.
@@ -543,6 +578,7 @@ mod tests {
                 tracks: vec![],
             }],
             play: false,
+            after: None,
         };
         assert_eq!(
             j(list),

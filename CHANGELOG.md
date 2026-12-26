@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.14.1 · 2026-12-26 · Listening together on Discord
+- While a session is open the Discord card says "Listening together" next to the number of people, with the track and its author in one line above. The word "Playing" is Discord's own: it offers invitations only for that kind of card. Without a session the card says "Listening" as before.
+- In a session the music no longer stops after one track. The list a track was started from goes on for everybody, two of its tracks always wait in the common queue, and similar tracks follow when it runs out.
+- The page of the session leads to the profiles of those who take part.
+
 ## 0.14.0 · 2026-12-26 · Feed, comments, real likes
 - Feed: new tracks and reposts of the people you follow. Home also shows what you heard last on SoundCloud itself.
 - Every track has a page: its comments, plays, likes and reposts. The name in the player leads there, the author's name leads to the profile.

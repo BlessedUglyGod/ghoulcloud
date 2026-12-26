@@ -86,14 +86,19 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
             "assets": { "large_image": ICON, "large_text": "GhoulCloud" },
         }),
     };
-    if a.get("details").is_none() {
-        let word = if russian {
-            "Слушаем вместе"
-        } else {
-            "Listening together"
-        };
-        a["details"] = json!(word);
-    }
+    // The number of people stands behind the second line, so that one says what they do. Discord
+    // itself writes "Playing" above, see below.
+    let track = now.filter(|_| prefs.share_track).and_then(|n| {
+        let by = n.artist.trim();
+        let gap = if by.is_empty() { "" } else { " · " };
+        line(&format!("{}{gap}{by}", n.title.trim()))
+    });
+    a["details"] = json!(track.unwrap_or_else(|| "GhoulCloud".into()));
+    a["state"] = json!(if russian {
+        "Слушаем вместе"
+    } else {
+        "Listening together"
+    });
     if let Some(all) = a.as_object_mut() {
         all.remove("buttons");
     }
@@ -269,8 +274,18 @@ mod tests {
         p.share_track = false;
         let a = room_activity(Some(&song()), &room, &p, true);
         assert!(!a.to_string().contains("Night bus"));
+        assert_eq!(a["details"], "GhoulCloud");
+        p.share_track = true;
+        let a = room_activity(Some(&song()), &room, &p, true);
+        assert_eq!(
+            (&a["details"], &a["state"]),
+            (&json!("Night bus · Fixture"), &json!("Слушаем вместе"))
+        );
         let a = room_activity(None, &room, &p, false);
-        assert_eq!(a["details"], "Listening together");
+        assert_eq!(
+            (&a["details"], &a["state"]),
+            (&json!("GhoulCloud"), &json!("Listening together"))
+        );
         assert_eq!(
             (a["type"].as_i64(), a["party"]["privacy"].as_i64()),
             (Some(0), Some(1))

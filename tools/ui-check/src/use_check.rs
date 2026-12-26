@@ -678,7 +678,14 @@ fn together(d: &mut Desk) {
     let before = log(d).len();
     let rows = [cloud(4), cloud(5)];
     d.app.start(&rows, 1);
-    assert!(matches!(asked(d), Some(Op::Add { play: true, ref items }) if items.len() == 1));
+    assert!(
+        matches!(asked(d), Some(Op::Add { play: true, ref items, after: Some(ref after) }) if items.len() == 1 && after.is_empty())
+    );
+    d.app.start(&rows, 0);
+    assert!(
+        matches!(asked(d), Some(Op::Add { after: Some(ref after), .. }) if after.len() == 1),
+        "the list goes on for everybody"
+    );
     d.app.queue_add(&rows[0]);
     assert!(matches!(asked(d), Some(Op::Add { play: false, .. })));
     d.app.share_list("List", &rows);

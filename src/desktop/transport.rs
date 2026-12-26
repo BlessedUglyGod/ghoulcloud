@@ -1,7 +1,10 @@
 //! What a press means for the deck. Local files play here, catalog links open on SoundCloud.
 use super::*;
+use ghoulcloud::together::Song;
 /// How far ahead the audio thread may go without the window.
 const PLAN: usize = 300;
+/// How much of a list goes to a session with the track it was started from.
+const SHARED: usize = 100;
 fn seed() -> u64 {
     unix_ms().wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1
 }
@@ -23,7 +26,14 @@ impl App {
     pub(super) fn start(&mut self, rows: &[Track], at: usize) {
         let Some(t) = rows.get(at) else { return };
         if self.in_room() && !self.is_current(&t.id) {
-            self.share(t, true);
+            // The list goes on for everybody, in the order it would have here.
+            let mut f = Flow::default();
+            let ids = rows.iter().map(|r| r.id.clone()).collect();
+            f.start(ids, at, self.state.shuffle.then(seed));
+            let row = |id: &String| rows.iter().find(|r| r.id == *id);
+            let songs = f.ahead().iter().filter_map(row).filter_map(Song::of);
+            let after = songs.take(SHARED).collect();
+            self.share(t, Some(after));
             return;
         }
         match &t.source {
@@ -198,7 +208,7 @@ impl App {
     }
     pub(super) fn queue_add(&mut self, t: &Track) {
         if self.in_room() {
-            self.share(t, false);
+            self.share(t, None);
             return;
         }
         self.state.meet(std::slice::from_ref(t));

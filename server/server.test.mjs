@@ -312,6 +312,37 @@ test('together: one queue, one clock, both change it', async (t) => {
   assert.equal((await a('failed', { turn: r.turn })).room.now.track.title, 'Song 3');
   assert.equal((await b('failed', { turn: r.turn })).room.now.track.title, 'Song 2');
 });
+test('together: the list goes on by itself', async (t) => {
+  const { a, b } = await pair(t);
+  const { room } = await a('open', { name: 'ann' });
+  await b('join', { code: room.code, name: 'bob' });
+  const names = (r) => [r.now?.track.title, ...r.queue.map((i) => i.track?.title ?? i.title)].map((x) => x?.replace('Song ', ''));
+  const play = (who, i, after) => who('add', { items: [{ track: song(i) }], play: true, after: after.map((n) => song(n)) });
+  let r = (await play(a, 1, [2, 3, 4, 5])).room;
+  assert.deepEqual(names(r), ['1', '2', '3'], 'two wait, the rest is behind them');
+  r = (await b('next', { turn: r.turn })).room;
+  assert.deepEqual(names(r), ['2', '3', '4']);
+  // What people add goes before the list, and stays when somebody starts another one.
+  r = (await b('add', { items: [{ track: song(9) }] })).room;
+  assert.deepEqual(names(r), ['2', '9', '3', '4']);
+  r = (await play(b, 20, [21])).room;
+  assert.deepEqual(names(r), ['20', '9', '21']);
+  const more = (who, seed, ...n) => who('more', { seed: `soundcloud:tracks:${seed}`, tracks: n.map((i) => song(i)) });
+  assert.deepEqual(names((await more(a, 20, 30)).room), ['20', '9', '21'], 'enough is left');
+  r = (await a('next', { turn: r.turn })).room;
+  r = (await a('next', { turn: r.turn })).room;
+  assert.deepEqual(names(r), ['21']);
+  assert.deepEqual(names((await more(a, 20, 30)).room), ['21'], 'found for something that has gone');
+  await more(a, 21, 30, 31, 32);
+  r = (await more(b, 21, 40, 41)).room;
+  assert.deepEqual(names(r), ['21', '30', '31'], 'the first answer counts');
+  // They came after the last track had ended: the music goes on.
+  r = (await play(a, 50, [])).room;
+  r = (await a('next', { turn: r.turn })).room;
+  assert.equal(r.now, null);
+  assert.deepEqual(names((await more(b, 50, 51, 52)).room), ['51', '52']);
+  assert.equal((await a('more', { seed: 'x', tracks: [{}] })).status, 400);
+});
 test('together: finding each other, waiting, leaving', async (t) => {
   const { s, a, b, code, bob } = await pair(t, { hold: 300 });
   await b('hello', { name: 'bob', visible: false });

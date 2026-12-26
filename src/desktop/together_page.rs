@@ -59,8 +59,8 @@ impl App {
             ));
         }
     }
-    /// Shares one track. With `play` everybody hears it now.
-    pub(super) fn share(&mut self, t: &Track, play: bool) {
+    /// Shares one track. With `after` everybody hears it now, and these follow.
+    pub(super) fn share(&mut self, t: &Track, after: Option<Vec<Song>>) {
         let Some(track) = Song::of(t) else {
             self.say(
                 "Files from this PC cannot be played for the others.",
@@ -68,9 +68,11 @@ impl App {
             );
             return;
         };
+        let play = after.is_some();
         self.party.ask(Op::Add {
             items: vec![Add::One { track }],
             play,
+            after,
         });
         if !play {
             self.say("Added for everybody.", "Добавлено в общую очередь.");
@@ -92,6 +94,7 @@ impl App {
                 tracks,
             }],
             play: false,
+            after: None,
         });
         self.say("Added for everybody.", "Добавлено в общую очередь.");
     }
@@ -149,6 +152,15 @@ impl App {
                     })
                     .collect();
                 label(ui, names.join(",  "), 17., p.text);
+                ui.horizontal_wrapped(|ui| {
+                    for m in room.members.iter().filter(|m| m.id != view.id) {
+                        let Some(urn) = &m.urn else { continue };
+                        let name = format!("{}: {}", tr(l, "Profile", "Профиль"), m.name);
+                        if button(ui, &name, p, false).clicked() {
+                            self.visit_urn(urn);
+                        }
+                    }
+                });
                 ui.horizontal_wrapped(|ui| {
                     let code = spaced(&room.code);
                     label(ui, tr(l, "Code", "Код"), 14., p.soft);
