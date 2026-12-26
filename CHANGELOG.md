@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.14.2 · 2026-12-27 · The reason of a refusal
+- When SoundCloud refuses the first request after the sign-in, the sign-in is kept and Try again is enough.
+- The app says why SoundCloud refused: the country of the connection, the network, or its own reason, not only HTTP 403. The details can be copied.
+- Requests to SoundCloud say which app they come from.
+
 ## 0.14.1 · 2026-12-26 · Listening together on Discord
 - While a session is open the Discord card says "Listening together" next to the number of people, with the track and its author in one line above. The word "Playing" is Discord's own: it offers invitations only for that kind of card. Without a session the card says "Listening" as before.
 - In a session the music no longer stops after one track. The list a track was started from goes on for everybody, two of its tracks always wait in the common queue, and similar tracks follow when it runs out.

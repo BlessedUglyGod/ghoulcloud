@@ -111,7 +111,12 @@ impl App {
                         self.jump(Page::Likes);
                     }
                     // The reason stays on the page: the listener was in the browser when it came.
-                    Err(e) => self.account_trouble = words(l, &e),
+                    Err(e) => {
+                        // SoundCloud let the listener in and only the likes did not come: the
+                        // sign-in is on the disk already and stays.
+                        self.restore_account();
+                        self.account_trouble = words(l, &e);
+                    }
                 }
             }
             Event::AccountDisconnected(result) => {

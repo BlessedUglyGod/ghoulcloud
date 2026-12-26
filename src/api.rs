@@ -32,6 +32,7 @@ struct Token {
 fn client() -> Result<Client, String> {
     Client::builder()
         .timeout(Duration::from_secs(20))
+        .user_agent(concat!("GhoulCloud/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Could not initialize secure HTTP client".into())
@@ -59,6 +60,11 @@ fn routed(url: Url) -> Url {
 fn api_endpoint(path: &str) -> Url {
     Url::parse(&format!("https://api.soundcloud.com{path}")).expect("static provider endpoint")
 }
+/// The last refusal by SoundCloud, in its own words, for whoever looks for the cause.
+static REFUSED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+pub fn refused() -> Option<String> {
+    REFUSED.lock().ok()?.clone()
+}
 fn response_ok(response: Response, context: &str) -> Result<Response, String> {
     if response.status().is_success() {
         Ok(response)
@@ -74,7 +80,39 @@ fn response_ok(response: Response, context: &str) -> Result<Response, String> {
             None => "SoundCloud asks to wait: a few minutes".into(),
         })
     } else {
-        Err(format!("{context}: HTTP {}", response.status().as_u16()))
+        let code = response.status().as_u16();
+        let mut text = String::new();
+        if code == 403 {
+            use std::io::Read;
+            // The path alone: what follows it may hold what was searched for.
+            let url = response.url();
+            let mut note = format!(
+                "HTTP 403 {}{}",
+                url.host_str().unwrap_or_default(),
+                url.path()
+            );
+            for name in [
+                "server",
+                "x-cache",
+                "x-amz-cf-pop",
+                "x-generator",
+                "content-type",
+            ] {
+                if let Some(v) = response.headers().get(name).and_then(|v| v.to_str().ok()) {
+                    note += &format!("\n{name}: {v}");
+                }
+            }
+            let _ = response.take(8192).read_to_string(&mut text);
+            note.extend(
+                ["\n"]
+                    .into_iter()
+                    .chain(text.get(..text.floor_char_boundary(600))),
+            );
+            if let Ok(mut last) = REFUSED.lock() {
+                *last = Some(note);
+            }
+        }
+        Err(catalog::refusal(&text).unwrap_or(format!("{context}: HTTP {code}")))
     }
 }
 // Metadata only; bound payloads even if a server omits Content-Length.

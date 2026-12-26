@@ -30,6 +30,16 @@ impl App {
     pub(super) fn trouble(&self, ui: &mut egui::Ui, p: Palette) {
         if !self.account_trouble.is_empty() {
             label(ui, self.account_trouble.as_str(), 15., p.accent);
+            if let Some(note) = api::refused() {
+                let name = tr(
+                    self.state.lang,
+                    "Copy the details",
+                    "Скопировать подробности",
+                );
+                if button(ui, name, p, false).clicked() {
+                    ui.ctx().copy_text(format!("GhoulCloud {VERSION}\n{note}"));
+                }
+            }
         }
     }
     fn privacy_link(&mut self, ui: &mut egui::Ui, p: Palette) {

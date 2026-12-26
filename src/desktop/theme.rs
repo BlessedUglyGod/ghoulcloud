@@ -83,7 +83,7 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 58] = [
+    const KNOWN: [(&str, &str); 60] = [
         ("This link leads nowhere", "Эта ссылка никуда не ведёт."),
         (
             "This track cannot be played here",
@@ -149,6 +149,14 @@ pub(super) fn words(lang: Language, s: &str) -> String {
         ("Could not reach SoundCloud", "Нет связи с SoundCloud"),
         ("App authorization", "SoundCloud не принял ключ"),
         ("SoundCloud API", "Ответ SoundCloud"),
+        (
+            "SoundCloud does not open from the country of this connection",
+            "SoundCloud не открывается из страны, через которую идёт это соединение.",
+        ),
+        (
+            "SoundCloud does not let this network in",
+            "SoundCloud не пускает эту сеть. Это не из-за аккаунта и не из-за кода.",
+        ),
         ("Token refresh", "Обновление входа"),
         (
             "Token expired; reconnect your registered app.",

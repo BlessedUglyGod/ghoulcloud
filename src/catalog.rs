@@ -558,8 +558,37 @@ pub fn merge_unique(existing: &mut Vec<Track>, incoming: Vec<Track>) {
     }
 }
 
+/// Why SoundCloud says 403. A page instead of an answer comes from the gate in front of it, which
+/// looks at the network and not at the account.
+pub fn refusal(body: &str) -> Option<String> {
+    if body.contains("from your country") {
+        return Some("SoundCloud does not open from the country of this connection".into());
+    }
+    if body.trim_start().starts_with('<') {
+        return Some("SoundCloud does not let this network in".into());
+    }
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let why = [&v["message"], &v["errors"][0]["error_message"], &v["error"]];
+    let why = why
+        .iter()
+        .find_map(|w| w.as_str().filter(|w| !w.is_empty()))?;
+    let why: String = why.chars().filter(|c| !c.is_control()).take(120).collect();
+    Some(format!("SoundCloud API: HTTP 403, {why}"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_reason_of_a_refusal() {
+        let far = "<HTML>The Amazon CloudFront distribution is configured to block access from your country.";
+        assert!(super::refusal(far).unwrap().contains("country"));
+        assert!(super::refusal("<html>Request blocked.")
+            .unwrap()
+            .contains("network"));
+        let own = super::refusal(r#"{"code":403,"message":"insufficient scope"}"#);
+        assert_eq!(own.unwrap(), "SoundCloud API: HTTP 403, insufficient scope");
+        assert_eq!(super::refusal(""), None);
+    }
     use super::*;
     #[test]
     fn profiles_are_tidied_and_checked() {

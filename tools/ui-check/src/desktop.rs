@@ -36,6 +36,9 @@ mod api {
             Some(format!("https://sign-in.example{path}"))
         }
     }
+    pub fn refused() -> Option<String> {
+        None
+    }
     pub fn server() -> Option<Server> {
         None
     }

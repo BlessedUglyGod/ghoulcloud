@@ -69,6 +69,7 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
     const url = new URL(req.url, 'http://fake');
     world.log.push(`${req.method} ${url.pathname}`);
     const say = (code, body, head = {}) => res.writeHead(code, { 'content-type': 'application/json', ...head }).end(body === undefined ? '' : JSON.stringify(body));
+    if (world.mode === 'far' && url.pathname.startsWith('/me/likes')) { res.writeHead(403, { 'content-type': 'text/html' }); return res.end('<HTML>configured to block access from your country.</HTML>'); }
     if (world.mode === 'busy') return say(429, {}, { 'retry-after': '17' });
     if (world.mode === 'down') return req.socket.destroy();
     if (url.pathname === '/authorize') {

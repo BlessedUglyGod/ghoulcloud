@@ -1,4 +1,4 @@
-# GhoulCloud 0.14.1 · Project map
+# GhoulCloud 0.14.2 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
