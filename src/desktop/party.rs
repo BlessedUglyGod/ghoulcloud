@@ -19,6 +19,7 @@ pub(super) struct Me {
     pub session: api::Session,
     pub name: String,
     pub visible: bool,
+    pub urn: Option<String>,
 }
 enum Msg {
     Me(Option<Me>),
@@ -154,7 +155,7 @@ impl Worker {
         }
     }
     fn body(me: &Me, more: Value) -> Value {
-        let mut b = json!({ "name": me.name, "visible": me.visible });
+        let mut b = json!({ "name": me.name, "visible": me.visible, "urn": me.urn });
         if let (Some(b), Value::Object(more)) = (b.as_object_mut(), more) {
             b.extend(more);
         }

@@ -702,6 +702,100 @@ fn together(d: &mut Desk) {
     press(d, "Leave", "Выйти");
     assert_eq!(asked(d), Some(Op::Leave));
 }
+fn profiles(d: &mut Desk) {
+    use ghoulcloud::{catalog::Shelf, together::Op};
+    d.app.state.discord.asked = true;
+    sign_in(&mut d.app);
+    d.key(Key::Num5);
+    d.settle();
+    press(d, "My profile", "Мой профиль");
+    let me = "soundcloud:users:1".to_owned();
+    assert_eq!(d.app.page, Page::Profile(me.clone()));
+    assert_eq!(last(d), format!("profile {me} Some(Tracks)"));
+    d.app.busy.profile = false;
+    *d.app.party.view.borrow_mut() = Arc::new(sample_room());
+    let friend = sample_visit(&mut d.app);
+    d.settle();
+    d.settle();
+    press(d, "Call to listen together", "Позвать слушать вместе");
+    assert_eq!(
+        d.app.party.asked.borrow().last(),
+        Some(&Op::Call { id: "c".into() })
+    );
+    press(d, "Followers: 12", "Подписчики: 12");
+    assert_eq!(d.app.shelf, Shelf::Followers);
+    press(d, "Пример друга", "Пример друга");
+    assert_eq!(d.app.page, Page::Profile("soundcloud:users:6".into()));
+    press(d, "Back", "Назад");
+    assert_eq!(d.app.page, Page::Profile(friend));
+    press(d, "Back", "Назад");
+    assert_eq!(d.app.page, Page::Profile(me));
+    // Trouble is shown and asked again only by a press.
+    d.app.busy.profile = false;
+    let s = d.app.account.clone().unwrap();
+    let urn = "soundcloud:users:1".to_owned();
+    d.app
+        .visited(urn, None, Err("Could not reach SoundCloud".into()), s);
+    let before = log(d).len();
+    d.settle();
+    d.settle();
+    assert_eq!(log(d).len(), before);
+    press(d, "Try again", "Повторить");
+    assert!(log(d).len() > before);
+}
+fn restart(d: &mut Desk) {
+    files(d);
+    sign_in(&mut d.app);
+    let likes = d.app.account_data.as_ref().unwrap().likes.clone();
+    d.app.start(&likes, 3);
+    d.app.queue_add(&likes[9]);
+    d.key(Key::Num2);
+    d.settle();
+    let area = d.plan().content;
+    for _ in 0..5 {
+        d.tick(
+            0.1,
+            vec![
+                Input::PointerMoved(area.center()),
+                Input::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., -120.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    d.settle();
+    d.settle();
+    let mut r = d.app.trace.lock().unwrap().clone();
+    assert!(r.quiet && r.scroll > 300., "{}", r.scroll);
+    assert_eq!(r.page, Page::Likes);
+    r.track = Some(likes[3].clone());
+    r.from = "0.0.1".into();
+    let json = serde_json::to_string(&r).unwrap();
+    // A new copy: nothing known but the file of the library and what came through the pipe.
+    let mut new = Desk::new(d.size, Theme::Pink, d.app.state.lang, None);
+    new.app.state.discord.asked = true;
+    new.app.go_on_from(&serde_json::from_str(&json).unwrap());
+    let planned = |d: &Desk| d.app.engine.plan.borrow().clone();
+    assert_eq!(planned(&new), planned(d));
+    assert_eq!(new.app.state.queue, d.app.state.queue);
+    new.tick(0.1, vec![]);
+    sign_in(&mut new.app);
+    new.settle();
+    new.settle();
+    assert_eq!(new.app.page, Page::Likes);
+    let there = new.app.trace.lock().unwrap().scroll;
+    assert!((there - r.scroll).abs() < 2., "{there} {}", r.scroll);
+    let story = new.named_like("0.0.1");
+    new.tap(story.center());
+    new.settle();
+    assert!(new.app.updated_from.is_none());
+    // Something half typed: not now.
+    new.app.room_code = "AB".into();
+    new.settle();
+    assert!(!new.app.trace.lock().unwrap().quiet);
+}
 fn invitations(d: &mut Desk) {
     let l = d.app.state.lang;
     d.app.server = Some(api::Server);
@@ -833,8 +927,10 @@ pub(super) fn run() {
             discord_question(&mut new());
             updates(&mut new());
             together(&mut new());
+            profiles(&mut new());
+            restart(&mut new());
             invitations(&mut new());
-            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, invitations for the owner only", size.0, size.1);
+            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, updates, listening together, profiles, the same place after a restart, invitations for the owner only", size.0, size.1);
         }
     }
 }

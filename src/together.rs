@@ -56,6 +56,9 @@ pub struct Person {
     /// Already listens with somebody.
     #[serde(default)]
     pub busy: bool,
+    /// Their SoundCloud profile, when they agreed to be seen.
+    #[serde(default)]
+    pub urn: Option<String>,
 }
 /// Somebody asks to listen with them.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -198,7 +201,7 @@ pub struct Follower {
     lag: Duration,
     fixes: u32,
 }
-const APART: u64 = 700;
+const APART: u64 = 400;
 impl Default for Follower {
     fn default() -> Self {
         Self {
@@ -237,9 +240,9 @@ impl Follower {
             Duration::from_millis(c.at + run)
         };
         if self.waits && d.playing && !d.loading {
-            // Learned from the last start: half old, half new, never more than four seconds.
+            // Learned from the last start: mostly the new one, never more than four seconds.
             let took = self.since(now).min(Duration::from_secs(4));
-            self.lag = (self.lag + took) / 2;
+            self.lag = (self.lag + took * 3) / 4;
             self.waits = false;
         }
         if self.turn != Some(room.turn) {
@@ -288,7 +291,7 @@ impl Follower {
             return None;
         }
         let apart = d.at.as_millis().abs_diff(place(Duration::ZERO).as_millis());
-        let calm = Duration::from_secs(if self.fixes < 2 { 2 } else { 30 });
+        let calm = Duration::from_secs(if self.fixes < 3 { 2 } else { 30 });
         // Before `since` everybody waits for the common start: being a little early is fine.
         if apart > APART as u128 && server > c.since && (jumped || self.since(now) > calm) {
             self.fixes += 1;
@@ -366,11 +369,11 @@ mod tests {
         };
         assert_eq!(f.step(&r, loading, 32_000, t + ms(1000)), None);
         let a = f.step(&r, deck(true, 30_000), 33_000, t + ms(2100));
-        assert_eq!(a, Some(Act::Seek { at: ms(33_650) }));
+        assert_eq!(a, Some(Act::Seek { at: ms(33_875) }));
         assert_eq!(
-            f.step(&r, deck(true, 33_650), 34_100, t + ms(3200)),
+            f.step(&r, deck(true, 33_875), 34_100, t + ms(3200)),
             None,
-            "half a second apart is fine"
+            "not again at once"
         );
     }
     #[test]
@@ -402,7 +405,7 @@ mod tests {
                 seeks += 1;
             }
         }
-        assert!((2..=4).contains(&seeks), "{seeks}");
+        assert!((3..=5).contains(&seeks), "{seeks}");
     }
     #[test]
     fn pause_play_and_jump_reach_everybody() {

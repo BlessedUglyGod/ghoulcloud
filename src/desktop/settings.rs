@@ -281,7 +281,12 @@ impl App {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            if button(ui, tr(l, "Open favorites", "Открыть избранное"), p, true).clicked()
+            if let Some(me) = self.account_data.as_ref().and_then(|d| d.me.clone()) {
+                if button(ui, tr(l, "My profile", "Мой профиль"), p, true).clicked() {
+                    self.visit(&me);
+                }
+            }
+            if button(ui, tr(l, "Open favorites", "Открыть избранное"), p, false).clicked()
             {
                 self.jump(Page::Likes);
             }
@@ -470,7 +475,7 @@ impl App {
                 if matches!(self.update, Some(Ok(Some(_)))) {
                     let name = tr(l, "Restart now", "Перезапустить сейчас");
                     if button(ui, name, p, true).clicked() {
-                        self.restart_updated(ui.ctx());
+                        self.restart_updated();
                     }
                 } else if self.busy.update {
                     ui.spinner();

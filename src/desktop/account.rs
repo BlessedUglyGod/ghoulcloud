@@ -184,6 +184,29 @@ impl App {
             let _ = tx.send(Event::Found(result, token, query, true));
         });
     }
+    /// `what`: nothing for the profile itself, or a shelf, with the address of its next page.
+    pub(super) fn ask_profile(
+        &mut self,
+        urn: &str,
+        what: Option<(ghoulcloud::catalog::Shelf, Option<url::Url>)>,
+    ) {
+        if self.busy.profile {
+            return;
+        }
+        let Some(mut session) = self.account.clone() else {
+            return;
+        };
+        let (tx, urn) = (self.sender.clone(), urn.to_owned());
+        self.busy.profile = true;
+        thread::spawn(move || {
+            let told = what.as_ref().map(|(shelf, next)| (*shelf, next.is_some()));
+            let result = match what {
+                None => session.profile(&urn),
+                Some((shelf, next)) => session.shelf(&urn, shelf, next),
+            };
+            let _ = tx.send(Event::Visited(urn, told, result, session));
+        });
+    }
     pub(super) fn more_account_likes(&mut self) {
         if self.busy.account {
             return;

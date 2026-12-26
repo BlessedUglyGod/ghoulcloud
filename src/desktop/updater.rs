@@ -26,8 +26,6 @@ const NO_WINDOW: u32 = 0x0800_0000;
 static AUTO: AtomicBool = AtomicBool::new(true);
 /// One check at a time. Holds the version that already waits for the next start.
 static DONE: Mutex<Option<String>> = Mutex::new(None);
-/// Set when the listener asked to go on with the new version.
-static AGAIN: OnceLock<PathBuf> = OnceLock::new();
 
 #[link(name = "shell32")]
 extern "system" {
@@ -39,7 +37,7 @@ fn full_screen() -> bool {
     unsafe { SHQueryUserNotificationState(&mut s) >= 0 && matches!(s, 2..=4) }
 }
 /// Where this program lies, next to it the new and the old one.
-fn places() -> Option<[PathBuf; 3]> {
+pub(super) fn places() -> Option<[PathBuf; 3]> {
     static EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
     let exe = EXE.get_or_init(|| std::env::current_exe().ok()).clone()?;
     let name = exe.file_stem()?.to_str()?.to_owned();
@@ -178,11 +176,14 @@ fn update() -> Result<Option<String>, String> {
 }
 impl App {
     /// Looks shortly after the start and then every six hours, never during a full-screen game.
-    pub(super) fn watch_updates(&self, ctx: egui::Context) {
+    /// A version that is ready takes over by itself when nobody would notice.
+    pub(super) fn watch_updates(&self, ctx: egui::Context, window: isize) {
         let places = places();
         let tx = self.sender.clone();
+        let (trace, hand) = (self.trace.clone(), self.engine.hand());
         AUTO.store(!self.state.updates_off, Ordering::Relaxed);
-        let first = if test_place().is_some() { 2 } else { 15 };
+        let test = test_place().is_some();
+        let (tick, first, calm) = if test { (1, 2, 4) } else { (5, 15, 30) };
         thread::spawn(move || {
             thread::sleep(Duration::from_secs(first));
             // This version runs, so the one before it is no longer needed.
@@ -192,21 +193,37 @@ impl App {
                     let _ = std::fs::remove_file(old);
                 }
             }
+            let mut due = Instant::now();
+            let mut quiet: Option<Instant> = None;
             while UPDATES {
-                let mut wait = EVERY;
+                let auto = AUTO.load(Ordering::Relaxed);
                 // The invisible desktop of the tests looks like a full screen to Windows.
-                if full_screen() && test_place().is_none() {
-                    wait = Duration::from_secs(300);
-                } else if AUTO.load(Ordering::Relaxed) {
-                    let found = update();
-                    let ready = matches!(found, Ok(Some(_)));
-                    let sent = tx.send(Event::Update(found, true));
+                let game = full_screen() && !test;
+                let ready = DONE.lock().is_ok_and(|d| d.is_some());
+                if auto && !ready && !game && Instant::now() >= due {
+                    due = Instant::now() + EVERY;
+                    let sent = tx.send(Event::Update(update(), true));
                     ctx.request_repaint();
-                    if sent.is_err() || ready {
+                    if sent.is_err() {
                         return;
                     }
                 }
-                thread::sleep(wait);
+                let deck = hand.deck();
+                let unseen = !resume::in_front(window)
+                    && !deck.playing
+                    && !deck.loading
+                    && trace.lock().is_ok_and(|r| r.quiet);
+                if auto && ready && unseen && !game {
+                    let since = *quiet.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= Duration::from_secs(calm)
+                        && resume::restart(window, &trace, deck, false).is_none()
+                    {
+                        return; // It did not work. The new version starts next time.
+                    }
+                } else {
+                    quiet = None;
+                }
+                thread::sleep(Duration::from_secs(tick));
             }
         });
     }
@@ -227,17 +244,15 @@ impl App {
             let _ = tx.send(Event::Update(update(), false));
         });
     }
-    pub(super) fn restart_updated(&self, ctx: &egui::Context) {
-        if let Some([exe, ..]) = places() {
-            let _ = AGAIN.set(exe);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    pub(super) fn restart_updated(&mut self) {
+        self.save();
+        let deck = self.engine.hand().deck();
+        if resume::restart(self.window, &self.trace, deck, true).is_none() {
+            self.say(
+                "Close the app and start it again.",
+                "Закрой приложение и открой снова.",
+            );
         }
-    }
-}
-/// After the window is gone and this copy no longer counts as running.
-pub(super) fn go_on() {
-    if let Some(exe) = AGAIN.get() {
-        let _ = Command::new(exe).spawn();
     }
 }
 

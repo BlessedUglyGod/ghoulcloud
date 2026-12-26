@@ -31,6 +31,7 @@ impl App {
                     session,
                     name,
                     visible: me.1,
+                    urn: self.my_urn().map(str::to_owned),
                 }));
             self.told_party = me;
         }
@@ -231,8 +232,8 @@ impl App {
                     ui,
                     tr(
                         l,
-                        "Show you in this list while the app is open? The others see your SoundCloud name and can call you. You see those who agreed as well.",
-                        "Показывать тебя в этом списке, пока приложение открыто? Остальные увидят твоё имя SoundCloud и смогут позвать. Ты увидишь тех, кто тоже согласился.",
+                        "Show you in this list while the app is open? The others see your SoundCloud name, can open your profile and call you. You see those who agreed as well.",
+                        "Показывать тебя в этом списке, пока приложение открыто? Остальные увидят твоё имя SoundCloud, смогут открыть профиль и позвать. Ты увидишь тех, кто тоже согласился.",
                     ),
                     14.5,
                     p.text,
@@ -284,7 +285,13 @@ impl App {
                             self.party.ask(Op::Call { id: x.id.clone() });
                             self.say("Called.", "Приглашение отправлено.");
                         }
-                        label(ui, &x.name, 16., p.text);
+                        if let Some(urn) = &x.urn {
+                            if button(ui, &x.name, p, false).clicked() {
+                                self.visit_urn(urn);
+                            }
+                        } else {
+                            label(ui, &x.name, 16., p.text);
+                        }
                         if x.busy {
                             label(
                                 ui,

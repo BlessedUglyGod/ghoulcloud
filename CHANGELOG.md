@@ -2,6 +2,14 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.10.0 · 2026-12-26 · Profiles, quiet restarts
+- Fixed: Discord did not offer to invite to a session. It does that only for something that is played, so an open session is now shown as "Playing GhoulCloud". No track has to run for it.
+- While a session is open, friends on Discord can also join from your profile.
+- Profiles on SoundCloud, inside the app: your own from Account, others from the list of people, from followers and from followings. With their tracks, likes and playlists, and a button to call them when they are in GhoulCloud.
+- Whoever agreed to be seen in the list of people now shows their SoundCloud profile there as well.
+- A downloaded update starts by itself once no music plays and the window has been in the background for half a minute. The window comes back at the same place without jumping to the front, with the same page, track, second and queue. A small mark next to the name tells about it. A session, an open question or half-typed text put it off.
+- People in a session hear the same moment more exactly.
+
 ## 0.9.0 · 2026-12-26 · Listen together
 - New page **Together**: up to eight people, one common queue, everybody can change it. Pause, next, back and jumps reach all of them, media keys included. A minimized window keeps up.
 - A playlist lies in the queue as one block, to move or remove as a whole.

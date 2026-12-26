@@ -1,4 +1,4 @@
-# GhoulCloud 0.9.0 · Project map
+# GhoulCloud 0.10.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -18,6 +18,8 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/update.rs`, `src/desktop/updater.rs` | Updates: judging the note (pure, tested); fetching, signature, swapping the file |
 | `src/together.rs` | Listening together: what goes over the wire, how the deck keeps in step (pure, tested) |
 | `src/desktop/party.rs`, `together_page.rs`, `invite_link.rs` | The session thread; its page; the entry that lets Discord start the app |
+| `src/desktop/profile_page.rs` | SoundCloud profiles, in memory only |
+| `src/desktop/resume.rs` | The restart after an update: what is handed over and how the window returns |
 | `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |
 | `src/desktop/invites.rs` | The owner's invitations page |
 | `src/desktop/tape.rs` | One decoder for files: all formats, seek, length |

@@ -255,14 +255,28 @@ impl App {
                     plan.content,
                     ("content", format!("{:?}", self.page)),
                     |ui| {
-                        let scroll = egui::ScrollArea::vertical()
+                        let mut area = egui::ScrollArea::vertical()
                             .id_salt(("body", format!("{:?}", self.page)))
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                ui.set_min_width(ui.available_width());
-                                self.render_page(ui, p);
-                                ui.add_space(4.);
-                            });
+                            .auto_shrink([false, false]);
+                        // After a restart the list grows until its old place exists again.
+                        let still = self.page_wanted.is_none();
+                        if let (Some(y), true) = (self.scroll_wanted, still) {
+                            area = area.vertical_scroll_offset(y);
+                        }
+                        let scroll = area.show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            self.render_page(ui, p);
+                            ui.add_space(4.);
+                        });
+                        if let (Some(y), true) = (self.scroll_wanted, still) {
+                            let there = scroll.content_size.y - scroll.inner_rect.height() >= y;
+                            let moved =
+                                ui.input(|i| i.raw_scroll_delta != Vec2::ZERO || i.time > 20.);
+                            if there || moved {
+                                self.scroll_wanted = None;
+                            }
+                        }
+                        self.trace_page(scroll.state.offset.y);
                         if scroll.content_size.y > scroll.inner_rect.height() {
                             motion::block(
                                 ui.painter(),
@@ -313,6 +327,25 @@ impl App {
             p.text,
             Align2::LEFT_CENTER,
         );
+        if let Some(from) = self.updated_from.clone() {
+            // A small mark, nothing more. It tells its story on hover and goes on a click.
+            let at = pos2(plan.menu.right() - 13., plan.search.center().y);
+            let r = Rect::from_center_size(at, Vec2::splat(26.));
+            let story = format!(
+                "{} {from} → {VERSION}. {}",
+                tr(
+                    lang,
+                    "Updated and restarted:",
+                    "Приложение обновлено и перезапущено:"
+                ),
+                tr(lang, "Click to hide.", "Нажми, чтобы скрыть.")
+            );
+            motion::block(ui.painter(), r);
+            let mark = icon_button(ui, r, "updated", Icon::Fresh, &story, p, true);
+            if mark.clicked() {
+                self.updated_from = None;
+            }
+        }
         // Search is a field, not a page to go to first: type anywhere, results open below.
         zone(ui, plan.search, "masthead-search", |ui| {
             let resp = field_with(

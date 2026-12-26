@@ -133,8 +133,11 @@ impl Hand {
             *t = to;
         }
     }
+    pub(super) fn deck(&self) -> Deck {
+        self.deck.lock().map(|d| d.clone()).unwrap_or_default()
+    }
     pub(super) fn now(&self) -> ghoulcloud::together::DeckNow {
-        let d = self.deck.lock().map(|d| d.clone()).unwrap_or_default();
+        let d = self.deck();
         ghoulcloud::together::DeckNow {
             loaded: d.track.is_some(),
             playing: d.playing,

@@ -3,7 +3,8 @@
 use crate::{Source, State, Track};
 
 /// The list a track was started from, split into what is behind and what is ahead.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Flow {
     source: Vec<String>,
     ahead: Vec<String>,
@@ -58,6 +59,13 @@ impl Flow {
             (None, Some(at)) => self.ahead = self.source[at + 1..].to_vec(),
             (None, None) => {}
         }
+    }
+    /// Every track this list speaks of.
+    pub fn all(&self) -> impl Iterator<Item = &str> {
+        let lists = [&self.source, &self.ahead, &self.back]
+            .into_iter()
+            .flatten();
+        lists.chain(&self.now).map(String::as_str)
     }
     pub fn ahead(&self) -> &[String] {
         &self.ahead

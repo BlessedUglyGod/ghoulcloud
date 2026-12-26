@@ -31,7 +31,8 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
     }
-    desktop::run()
+    // Started by the version before, which waits to hand over what it was doing.
+    desktop::run(first.as_deref() == Some(std::ffi::OsStr::new("--resume")))
 }
 #[cfg(not(windows))]
 fn main() {

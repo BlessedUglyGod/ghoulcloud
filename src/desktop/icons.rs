@@ -25,6 +25,7 @@ pub(super) enum Icon {
     List,
     Grip,
     Close,
+    Fresh,
 }
 /// Icons are designed on a 24 by 24 field around the center of `r`.
 pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
@@ -176,6 +177,18 @@ pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
                     a.circle_filled(p(x, y), 1.4 * k, c);
                 }
             }
+        }
+        Icon::Fresh => {
+            // Most of a circle that ends in an arrow.
+            let at = |deg: f32| {
+                let t = deg.to_radians();
+                p(6.4 * t.cos(), 6.4 * t.sin())
+            };
+            a.add(Shape::line(
+                (0..=24).map(|i| at(-40. + 290. * i as f32 / 24.)).collect(),
+                pen,
+            ));
+            line(&[(4.9, -8.4), (5., -4.1), (0.8, -4.3)]);
         }
         Icon::Close => {
             line(&[(-4.5, -4.5), (4.5, 4.5)]);

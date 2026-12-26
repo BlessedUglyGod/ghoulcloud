@@ -46,6 +46,7 @@ mod api {
     pub struct AccountData {
         pub key: String,
         pub username: String,
+        pub me: Option<ghoulcloud::catalog::Profile>,
         pub likes: Vec<Track>,
         pub playlists: Vec<ghoulcloud::catalog::ProviderPlaylist>,
         pub next_likes: Option<url::Url>,
@@ -74,6 +75,8 @@ mod invites;
 mod motion;
 #[path = "../../../src/desktop/pages.rs"]
 mod pages;
+#[path = "../../../src/desktop/profile_page.rs"]
+mod profile_page;
 #[path = "../../../src/desktop/settings.rs"]
 mod settings;
 #[path = "../../../src/desktop/shell.rs"]
@@ -185,6 +188,7 @@ struct Me {
     session: api::Session,
     name: String,
     visible: bool,
+    urn: Option<String>,
 }
 /// The session thread: keeps what was asked, shows what a test puts in.
 #[derive(Default)]
@@ -231,7 +235,16 @@ impl App {
     fn auto_updates(&mut self, on: bool) {
         self.state.updates_off = !on;
     }
-    fn restart_updated(&self, _: &egui::Context) {
+    fn ask_profile(
+        &mut self,
+        urn: &str,
+        what: Option<(ghoulcloud::catalog::Shelf, Option<url::Url>)>,
+    ) {
+        self.busy.profile = true;
+        self.engine
+            .did(format!("profile {urn} {:?}", what.map(|w| w.0)));
+    }
+    fn restart_updated(&mut self) {
         self.engine.did("restart");
     }
     fn change_invites(&mut self, c: ghoulcloud::service::Change) {

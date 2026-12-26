@@ -72,7 +72,11 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
       for (const m of [world.access, world.refresh]) for (const [k, v] of m) if (v === who) m.delete(k);
       return res.writeHead(204).end();
     }
-    if (url.pathname === '/me') return say(200, { urn: `soundcloud:users:${who}`, username: `${who} (fixture)` });
+    const person = (w) => ({
+      urn: `soundcloud:users:${w}`, username: `${w} (fixture)`, permalink_url: `https://soundcloud.com/fixture-${w}`, avatar_url: null,
+      city: 'Testville', country: null, description: `About ${w}`, followers_count: 1, followings_count: 1, track_count: 3,
+    });
+    if (url.pathname === '/me') return say(200, person(who));
     const allowed = (url.searchParams.get('access') ?? 'playable,preview,blocked').split(',');
     const page = (rows) => {
       const [at, n] = [Number(url.searchParams.get('cursor') ?? 0), Number(url.searchParams.get('limit') ?? 50)];
@@ -81,6 +85,18 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
       return say(200, { collection: rows.slice(at, at + n), next_href: at + n < rows.length ? next.href : null });
     };
     const likes = Array.from({ length: people[who] ?? 0 }, (_, i) => track(who, i)).filter((t) => allowed.includes(t.access));
+    const theirs = /^\/users\/soundcloud:users:(\w+)(?:\/(.+))?$/.exec(decodeURIComponent(url.pathname));
+    if (theirs) {
+      const [, w, shelf] = theirs;
+      if (!(w in people)) return say(404, {});
+      if (!shelf) return say(200, person(w));
+      const made = [0, 1, 2].map((i) => ({ ...track('made', i), title: `${w} made track ${i}`, user: { username: `${w} (fixture)` } }));
+      if (shelf === 'tracks') return page(made);
+      if (shelf === 'likes/tracks') return page(Array.from({ length: people[w] }, (_, i) => track(w, i)).filter((t) => allowed.includes(t.access)));
+      if (shelf === 'playlists') return page([{ title: `${w} public list`, permalink_url: `https://soundcloud.com/fixture/sets/${w}`, track_count: 3, tracks: made }]);
+      if (shelf === 'followers' || shelf === 'followings') return page(Object.keys(people).filter((x) => x !== w).map(person));
+      return say(404, {});
+    }
     if (url.pathname === '/me/likes/tracks') return page(likes);
     if (url.pathname === '/me/playlists') {
       return page([{ title: `${who} playlist`, permalink_url: `https://soundcloud.com/fixture/sets/${who}`, track_count: 2, tracks: [track(who, 1), track(who, 7)] }]);

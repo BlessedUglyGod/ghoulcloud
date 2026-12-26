@@ -1,6 +1,37 @@
 // Shared by the Windows client and the headless UI check through include!.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// Everything a restart needs to go on at the same place. The first half is kept up to date by the
+/// window, the second half is looked up at the moment of the restart.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Resume {
+    page: Page,
+    last_page: Page,
+    back: Vec<Page>,
+    scroll: f32,
+    query: String,
+    shelf: ghoulcloud::catalog::Shelf,
+    muted: Option<f32>,
+    flow: Flow,
+    queue: Vec<String>,
+    recent: Vec<String>,
+    /// Catalog tracks that the lists above speak of. They are never written to disk.
+    cloud: Vec<Track>,
+    /// Nothing half done: no open question, no half-typed field, no session with others.
+    #[serde(skip)]
+    quiet: bool,
+
+    track: Option<Track>,
+    at_ms: u64,
+    playing: bool,
+    show: u32,
+    rect: [i32; 4],
+    above: i64,
+    front: bool,
+    from: String,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 enum Page {
+    #[default]
     Home,
     Search,
     Library,
@@ -8,6 +39,9 @@ enum Page {
     Likes,
     Playlist(usize),
     CloudPlaylist(usize),
+    /// Somebody on SoundCloud, and one of their playlists.
+    Profile(String),
+    ProfileList(String, usize),
     Settings,
     CloudLibrary,
     Invites,
@@ -38,6 +72,13 @@ enum Event {
     Invites(Result<ghoulcloud::service::Invites, String>),
     /// The version ready for the next start, and whether nobody asked for the check.
     Update(Result<Option<String>, String>, bool),
+    /// Somebody's profile, or a shelf of it (true: one more page of it).
+    Visited(
+        String,
+        Option<(ghoulcloud::catalog::Shelf, bool)>,
+        Result<ghoulcloud::catalog::Sheet, String>,
+        api::Session,
+    ),
     /// An invitation was accepted in Discord: the code of the session.
     JoinRoom(String),
 }
@@ -51,6 +92,7 @@ struct Busy {
     search: bool,
     invites: bool,
     update: bool,
+    profile: bool,
 }
 struct InviteNew {
     label: String,
@@ -132,6 +174,19 @@ struct App {
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
     update: Option<Result<Option<String>, String>>,
+    visits: HashMap<String, profile_page::Visit>,
+    shelf: ghoulcloud::catalog::Shelf,
+    /// Where "Back" leads from a profile.
+    back: Vec<Page>,
+    /// Shared with the thread that restarts the app.
+    trace: Arc<std::sync::Mutex<Resume>>,
+    /// After a restart: the page and its place, until they could be shown again.
+    page_wanted: Option<Page>,
+    scroll_wanted: Option<f32>,
+    /// The version before, for the small mark after a restart.
+    updated_from: Option<String>,
+    /// The window as Windows knows it. 0: none.
+    window: isize,
     party: Party,
     together: Arc<ghoulcloud::together::View>,
     /// The name and the choice that the session thread knows.
@@ -203,6 +258,14 @@ impl App {
             invite_edit: None,
             invites_ended: false,
             discord_here: None,
+            visits: HashMap::new(),
+            shelf: Default::default(),
+            back: vec![],
+            trace: Arc::default(),
+            page_wanted: None,
+            scroll_wanted: None,
+            updated_from: None,
+            window: 0,
             party,
             together: Arc::default(),
             told_party: (None, false),
@@ -213,6 +276,114 @@ impl App {
             cover_inflight: HashSet::new(),
             events,
             sender,
+        }
+    }
+    /// The lists of a restart. Called after every change of what comes next.
+    fn trace_lists(&self) {
+        let Ok(mut r) = self.trace.lock() else { return };
+        r.flow = self.flow.clone();
+        r.queue = self.state.queue.clone();
+        r.recent = self.state.recent.clone();
+        let ids: HashSet<&str> = r
+            .flow
+            .all()
+            .chain(r.queue.iter().map(String::as_str))
+            .chain(r.recent.iter().map(String::as_str))
+            .collect();
+        let cloud = self.state.cloud.values();
+        let cloud = cloud
+            .filter(|t| ids.contains(t.id.as_str()))
+            .cloned()
+            .collect();
+        drop(ids);
+        r.cloud = cloud;
+    }
+    /// The page of a restart, once per frame.
+    fn trace_page(&self, scroll: f32) {
+        let Ok(mut r) = self.trace.lock() else { return };
+        r.page = self.page_wanted.clone().unwrap_or(self.page.clone());
+        r.last_page = self.last_page.clone();
+        r.back.clone_from(&self.back);
+        r.scroll = self.scroll_wanted.unwrap_or(scroll);
+        r.query.clone_from(&self.query);
+        r.shelf = self.shelf;
+        r.muted = self.muted;
+        let b = &self.busy;
+        let busy = b.app || b.account || b.invites || self.importing || self.login_cancel.is_some();
+        let asking = self.leaving.is_some()
+            || self.naming
+            || self.menu_edit
+            || self.playlist_rename.is_some()
+            || self.pending_playlist_delete.is_some()
+            || self.invite_edit.is_some();
+        let typed = [
+            &self.invite,
+            &self.room_code,
+            &self.new_playlist,
+            &self.invite_new.label,
+            &self.client_id,
+            &self.client_secret,
+        ]
+        .iter()
+        .any(|s| !s.is_empty());
+        let room = self.together.room.is_some() || !self.together.calls.is_empty();
+        r.quiet = !(busy || asking || typed || room || self.dirty || self.pending_join.is_some());
+    }
+    /// Goes on where the version before stopped.
+    fn go_on_from(&mut self, r: &Resume) {
+        for t in &r.cloud {
+            self.state.cloud.insert(t.id.clone(), t.clone());
+        }
+        self.state.queue.clone_from(&r.queue);
+        self.state.recent.clone_from(&r.recent);
+        self.flow = r.flow.clone();
+        if let Some(t) = &r.track {
+            // It may have moved on by itself while the window was minimized.
+            if self.flow.now() != Some(t.id.as_str()) {
+                self.state.moved_to(&mut self.flow, &t.id);
+            }
+        }
+        self.last_page = r.last_page.clone();
+        self.back.clone_from(&r.back);
+        self.query.clone_from(&r.query);
+        self.shelf = r.shelf;
+        self.muted = r.muted;
+        if r.page == Page::Search {
+            self.query_at = Some(0.);
+        }
+        self.page_wanted = Some(r.page.clone());
+        self.scroll_wanted = Some(r.scroll).filter(|y| *y > 0.);
+        self.updated_from = Some(r.from.clone());
+        self.send_plan();
+    }
+    /// A page of the account can be shown only after the account is back.
+    fn show_wanted(&mut self, now: f64) {
+        let Some(page) = &self.page_wanted else {
+            return;
+        };
+        let needs = match page {
+            Page::CloudPlaylist(i) => Some(*i),
+            Page::Profile(_) | Page::ProfileList(..) | Page::Invites => Some(0),
+            _ => None,
+        };
+        let there = self.account_data.as_ref();
+        let ready = match (needs, page) {
+            (None, _) => true,
+            (Some(i), Page::CloudPlaylist(_)) => there.is_some_and(|d| d.playlists.len() > i),
+            (Some(_), _) => there.is_some(),
+        };
+        if ready {
+            // A playlist of somebody is gone with the old version: their profile is next to it.
+            self.page = match page.clone() {
+                Page::ProfileList(urn, _) => Page::Profile(urn),
+                page => page,
+            };
+            if self.page == Page::Invites {
+                self.open_invites();
+            }
+        }
+        if ready || now > 30. {
+            self.page_wanted = None;
         }
     }
     fn owner(&self) -> bool {

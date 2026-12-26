@@ -102,7 +102,11 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    a["party"] = json!({ "id": id, "size": [room.members.clamp(1, PLACES), PLACES] });
+    // Discord offers invitations only for something that is played, not listened to.
+    a["type"] = json!(0);
+    // Privacy 1: friends may join from the profile as well, without asking first.
+    let size = [room.members.clamp(1, PLACES), PLACES];
+    a["party"] = json!({ "id": id, "size": size, "privacy": 1 });
     a["secrets"] = json!({ "join": room.code });
     a
 }
@@ -257,6 +261,10 @@ mod tests {
         assert!(!a.to_string().contains("Night bus"));
         let a = room_activity(None, &room, &p, false);
         assert_eq!(a["details"], "Listening together");
+        assert_eq!(
+            (a["type"].as_i64(), a["party"]["privacy"].as_i64()),
+            (Some(0), Some(1))
+        );
     }
     #[test]
     fn an_accepted_invitation() {

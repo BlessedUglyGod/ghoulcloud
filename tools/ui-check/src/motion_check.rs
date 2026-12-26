@@ -8,7 +8,7 @@ const NONE: Modifiers = Modifiers::NONE;
 pub(super) struct Desk<'a> {
     pub ctx: egui::Context,
     pub app: App,
-    size: (u32, u32),
+    pub size: (u32, u32),
     time: f64,
     textures: crate::raster::Textures,
     out: egui::FullOutput,
@@ -131,6 +131,13 @@ impl<'a> Desk<'a> {
         self.named(word)
     }
     /// The control that a screen reader would call by this name.
+    /// A control whose name contains this.
+    pub fn named_like(&self, part: &str) -> Rect {
+        let found = self.names.iter().rev().find(|(n, _)| n.contains(part));
+        found
+            .unwrap_or_else(|| panic!("no control like {part:?}"))
+            .1
+    }
     pub fn named(&self, word: &str) -> Rect {
         self.names
             .iter()

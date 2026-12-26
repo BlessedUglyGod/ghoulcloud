@@ -336,6 +336,7 @@ impl Session {
             .and_then(|v| catalog::api_next_url(v, "/me/playlists"))
             .filter(|next| next != &playlists_url);
         Ok(AccountData {
+            me: catalog::provider_user(me.clone()),
             // Which account this is, without writing down who it is.
             key: me
                 .urn
@@ -349,6 +350,83 @@ impl Session {
             next_likes: likes.next,
             next_playlists,
         })
+    }
+    pub fn profile(&mut self, urn: &str) -> Result<catalog::Sheet, String> {
+        if !catalog::user_urn(urn) {
+            return Err("Profile: invalid response".into());
+        }
+        let path = format!("/users/{urn}");
+        let user: ProviderUser = decode_json(self.get(api_endpoint(&path), &path)?, "Profile")?;
+        let person = catalog::provider_user(user).ok_or("Profile: invalid response")?;
+        Ok(catalog::Sheet {
+            people: vec![person],
+            ..Default::default()
+        })
+    }
+    /// One page of what a profile holds. Later pages come from the address SoundCloud gave.
+    pub fn shelf(
+        &mut self,
+        urn: &str,
+        shelf: catalog::Shelf,
+        next: Option<Url>,
+    ) -> Result<catalog::Sheet, String> {
+        use catalog::Shelf::*;
+        if !catalog::user_urn(urn) {
+            return Err("Profile: invalid response".into());
+        }
+        let url = match next {
+            Some(u) => catalog::user_next_url(u.as_str(), urn, shelf)
+                .ok_or("Rejected unexpected API URL")?,
+            None => {
+                let mut u = api_endpoint(&format!("/users/{urn}/{}", shelf.path()));
+                {
+                    let mut q = u.query_pairs_mut();
+                    q.append_pair("limit", "50");
+                    q.append_pair("linked_partitioning", "true");
+                    if matches!(shelf, Tracks | Likes) {
+                        q.append_pair("access", "playable");
+                    }
+                    if shelf == Playlists {
+                        q.append_pair("show_tracks", "true");
+                    }
+                }
+                u
+            }
+        };
+        let path = url.path().to_owned();
+        let res = self.get(url.clone(), &path)?;
+        let mut out = catalog::Sheet::default();
+        let more = match shelf {
+            Tracks | Likes => {
+                let (rows, more) =
+                    decode_json::<Collection<ProviderTrack>>(res, "Profile")?.into_parts();
+                out.tracks = rows
+                    .into_iter()
+                    .filter_map(catalog::provider_track)
+                    .collect();
+                more
+            }
+            Playlists => {
+                let (rows, more) =
+                    decode_json::<Collection<ProviderPlaylist>>(res, "Profile")?.into_parts();
+                out.lists = rows;
+                more
+            }
+            Followers | Followings => {
+                let (rows, more) =
+                    decode_json::<Collection<ProviderUser>>(res, "Profile")?.into_parts();
+                out.people = rows
+                    .into_iter()
+                    .filter_map(catalog::provider_user)
+                    .collect();
+                more
+            }
+        };
+        out.next = more
+            .as_deref()
+            .and_then(|v| catalog::user_next_url(v, urn, shelf))
+            .filter(|next| next != &url);
+        Ok(out)
     }
     pub fn account_likes_page(&mut self, url: Url) -> Result<TrackPage, String> {
         let page = decode_json::<Collection<ProviderTrack>>(
@@ -527,6 +605,7 @@ pub struct AccountData {
     /// A one-way label of the account.
     pub key: String,
     pub username: String,
+    pub me: Option<catalog::Profile>,
     pub likes: Vec<Track>,
     pub playlists: Vec<ProviderPlaylist>,
     pub next_likes: Option<Url>,

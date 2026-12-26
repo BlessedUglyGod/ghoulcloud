@@ -63,13 +63,20 @@ export function together(o) {
     let p = people.get(user);
     if (!p) people.set(user, p = { id: (await hash(`person ${user}`)).slice(0, 16), name: '', visible: false, calls: new Map(), room: null });
     for (const r of rooms.values()) if (r.members[user]) p.room = r.code;
-    const was = `${p.name} ${p.visible} ${now() - (p.seen ?? 0) < GONE}`;
+    const was = `${p.name} ${p.visible} ${p.urn} ${now() - (p.seen ?? 0) < GONE}`;
     p.seen = now();
     if (body.name !== undefined) p.name = text(body.name, 60);
     if (body.visible !== undefined) p.visible = body.visible === true;
+    // Which SoundCloud profile this is: only for those who agreed, and only their own.
+    if (body.urn !== undefined && body.urn !== p.claim) {
+      p.claim = body.urn;
+      const fine = /^soundcloud:users:\w{1,40}$/.test(body.urn ?? '');
+      p.own = fine && await (await o.box).alias(body.urn) === user ? body.urn : null;
+    }
+    p.urn = p.visible ? p.own ?? null : null;
     const room = rooms.get(p.room);
     if (room) Object.assign(room.members[user], { seen: p.seen, name: p.name || room.members[user].name });
-    if (was !== `${p.name} ${p.visible} true`) wake(everybody().filter((u) => u !== user));
+    if (was !== `${p.name} ${p.visible} ${p.urn} true`) wake(everybody().filter((u) => u !== user));
     return p;
   }
   async function leave(user) {
@@ -194,11 +201,11 @@ export function together(o) {
     const online = [...people].filter(([u, x]) => u !== user && x.visible && x.name && now() - x.seen < GONE);
     return {
       now: now(), id: p.id,
-      people: p.visible ? online.map(([, x]) => ({ id: x.id, name: x.name, busy: !!rooms.get(x.room) })) : [],
+      people: p.visible ? online.map(([, x]) => ({ id: x.id, name: x.name, busy: !!rooms.get(x.room), urn: x.urn })) : [],
       calls: [...p.calls].filter(([, c]) => rooms.has(c.code)).map(([id, c]) => ({ id, ...c })),
       room: room ? {
         code: room.code, rev: room.rev, turn: room.turn, jump: room.jump ?? 0,
-        members: Object.values(room.members).map((m) => ({ id: m.id, name: m.name })),
+        members: Object.entries(room.members).map(([u, m]) => ({ id: m.id, name: m.name, urn: people.get(u)?.urn })),
         now: room.now && { track: room.now.track, playing: room.now.playing, at: room.now.at, since: room.now.since },
         // Playlists travel once, on the way in. Everybody sees their name and how much is left.
         queue: seen === room.rev ? undefined : room.queue.map((i) => (i.tracks

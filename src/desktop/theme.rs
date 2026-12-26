@@ -301,7 +301,7 @@ pub(super) fn native_icon() -> egui::IconData {
 /// About an update that waits.
 pub(super) fn ready_next(l: Language, version: &str) -> String {
     match l {
-        Language::Russian => format!("Версия {version} готова и включится при следующем запуске."),
-        _ => format!("Version {version} is ready and starts next time."),
+        Language::Russian => format!("Версия {version} готова. Включится сама, когда музыка не играет, а окно в фоне."),
+        _ => format!("Version {version} is ready. It starts by itself when no music plays and the window is in the background."),
     }
 }

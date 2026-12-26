@@ -17,6 +17,7 @@ impl App {
         let plan = self.state.planned(&self.flow, PLAN);
         let passed = self.state.passed(&self.flow, 50);
         self.engine.ahead(plan, passed, self.state.repeat);
+        self.trace_lists();
     }
     /// The one meaning of a click on a track, wherever it is shown.
     pub(super) fn start(&mut self, rows: &[Track], at: usize) {

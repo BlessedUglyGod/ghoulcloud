@@ -51,6 +51,10 @@ mod pages;
 mod party;
 #[path = "desktop/player.rs"]
 mod player;
+#[path = "desktop/profile_page.rs"]
+mod profile_page;
+#[path = "desktop/resume.rs"]
+mod resume;
 #[path = "desktop/settings.rs"]
 mod settings;
 #[path = "desktop/shell.rs"]
@@ -76,7 +80,7 @@ use party::{Me, Party};
 pub use player::{self_test, stream_test};
 use player::{Deck, Engine, Note};
 use theme::*;
-use updater::UPDATES;
+use updater::{places, UPDATES};
 
 include!("desktop/model.rs");
 
@@ -109,7 +113,7 @@ fn window(cc: &eframe::CreationContext<'_>) -> Option<isize> {
     }
 }
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, before: Option<Resume>) -> Self {
         let base = api::local_app_data().unwrap_or_else(|| PathBuf::from("."));
         let mut path = base.join("GhoulCloud").join("library.json");
         let (state, status) = if path.exists() {
@@ -188,7 +192,16 @@ impl App {
         });
         invite_link::register(app.state.discord.enabled);
         app.status = status;
-        app.watch_updates(cc.egui_ctx.clone());
+        app.window = window(cc).unwrap_or_default();
+        if let Some(r) = before {
+            app.go_on_from(&r);
+            if let Some(t) = r.track.clone() {
+                let at = Duration::from_millis(r.at_ms);
+                app.engine.hand().load(t, at, r.playing);
+            }
+            resume::settle(app.window, &r);
+        }
+        app.watch_updates(cc.egui_ctx.clone(), app.window);
         if app.server.is_some() {
             app.restore_account();
         } else if api::saved_key_path().is_some_and(|p| p.is_file()) {
@@ -213,25 +226,36 @@ impl App {
         }
     }
 }
-pub fn run() -> eframe::Result<()> {
-    let Some(instance) = single_instance::InstanceGuard::try_acquire() else {
+pub fn run(resumed: bool) -> eframe::Result<()> {
+    let before = if resumed { resume::receive() } else { None };
+    let mut instance = single_instance::InstanceGuard::try_acquire();
+    // The version before is on its way out.
+    for _ in 0..200 {
+        if instance.is_some() || before.is_none() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+        instance = single_instance::InstanceGuard::try_acquire();
+    }
+    let Some(_instance) = instance else {
         single_instance::show_running(TITLE);
         return Ok(());
     };
+    let quiet = before.as_ref().is_some_and(|r| !r.front);
+    let large = before.as_ref().is_some_and(|r| r.show == resume::MAXIMIZED);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280., 780.])
             .with_min_inner_size([940., 600.])
             .with_title(TITLE)
+            .with_active(!quiet)
+            .with_maximized(large)
             .with_icon(native_icon()),
         ..Default::default()
     };
-    let result = eframe::run_native(
+    eframe::run_native(
         "GhoulCloud",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    );
-    drop(instance);
-    updater::go_on();
-    result
+        Box::new(|cc| Ok(Box::new(App::new(cc, before)))),
+    )
 }

@@ -33,6 +33,7 @@ impl App {
         self.state.drop_cloud();
         self.invites = None;
         self.invite_edit = None;
+        self.visits.clear();
         self.send_plan();
     }
     /// The sign-in ended without the listener's wish. What they saved waits, out of sight.
@@ -44,7 +45,10 @@ impl App {
         self.state.viewer = None;
         self.silence_cloud();
         self.rev += 1;
-        if matches!(self.page, Page::CloudPlaylist(_)) {
+        if matches!(
+            self.page,
+            Page::CloudPlaylist(_) | Page::Profile(_) | Page::ProfileList(..)
+        ) {
             self.jump(Page::CloudLibrary);
         }
     }
@@ -183,6 +187,14 @@ impl App {
                 }
                 self.update = Some(result);
             }
+            Event::Visited(urn, what, result, session) => {
+                let expired = matches!(&result, Err(e) if e == ghoulcloud::service::EXPIRED);
+                self.visited(urn, what, result, session);
+                if expired {
+                    self.signed_out();
+                    self.account_trouble = words(l, ghoulcloud::service::EXPIRED);
+                }
+            }
             Event::JoinRoom(code) => self.pending_join = Some(code),
             Event::Invites(result) => {
                 self.busy.invites = false;
@@ -279,6 +291,7 @@ impl eframe::App for App {
         self.follow_deck();
         self.follow_party(ctx);
         let (now, seen) = ctx.input(|i| (i.time, i.viewport().minimized != Some(true)));
+        self.show_wanted(now);
 
         // The catalog answers while you type, half a second after the last letter.
         if let Some(at) = self.query_at {
@@ -320,6 +333,7 @@ impl eframe::App for App {
             || self.busy.search
             || self.busy.invites
             || self.busy.update
+            || self.busy.profile
             || self.importing
             || !self.cover_inflight.is_empty()
         {

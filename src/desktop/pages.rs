@@ -55,6 +55,8 @@ impl App {
             Page::Playlist(i) => self.playlist_page(ui, p, i),
             Page::CloudPlaylist(i) => self.cloud_playlist_page(ui, p, i),
             Page::CloudLibrary => self.account_page(ui, p),
+            Page::Profile(urn) => self.profile_page(ui, p, &urn),
+            Page::ProfileList(urn, i) => self.profile_list_page(ui, p, &urn, i),
             Page::Settings => self.settings_page(ui, p),
             Page::Invites => self.invites_page(ui, p),
             Page::Queue => self.queue_page(ui, p),

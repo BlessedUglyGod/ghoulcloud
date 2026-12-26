@@ -1,7 +1,7 @@
 //! Provider-owned metadata parsing, URL validation, and portable fixture tests.
 //! This module has no network IO and does not ingest music or audio bytes.
 use crate::{Source, Track};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 pub const API_HOST: &str = "api.soundcloud.com";
@@ -12,6 +12,124 @@ pub struct ProviderUser {
     #[serde(default)]
     pub id: Option<serde_json::Value>,
     pub username: Option<String>,
+    #[serde(default)]
+    pub permalink_url: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub followers_count: Option<u64>,
+    #[serde(default)]
+    pub followings_count: Option<u64>,
+    #[serde(default)]
+    pub track_count: Option<u64>,
+}
+/// Somebody's public page, as far as it is shown here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    pub urn: String,
+    pub name: String,
+    pub link: Option<String>,
+    pub avatar: Option<String>,
+    pub place: String,
+    pub about: String,
+    pub followers: Option<u64>,
+    pub followings: Option<u64>,
+    pub tracks: Option<u64>,
+}
+/// What can be opened in a profile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Shelf {
+    #[default]
+    Tracks,
+    Likes,
+    Playlists,
+    Followers,
+    Followings,
+}
+impl Shelf {
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::Tracks => "tracks",
+            Self::Likes => "likes/tracks",
+            Self::Playlists => "playlists",
+            Self::Followers => "followers",
+            Self::Followings => "followings",
+        }
+    }
+}
+/// One page of a shelf. Only the part that fits the shelf is filled.
+#[derive(Clone, Debug, Default)]
+pub struct Sheet {
+    pub tracks: Vec<Track>,
+    pub lists: Vec<ProviderPlaylist>,
+    pub people: Vec<Profile>,
+    pub next: Option<Url>,
+}
+pub fn user_urn(s: &str) -> bool {
+    s.strip_prefix("soundcloud:users:").is_some_and(|n| {
+        (1..=40).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+pub fn provider_user(u: ProviderUser) -> Option<Profile> {
+    let urn = match (u.urn, u.id) {
+        (Some(urn), _) => urn,
+        (None, Some(serde_json::Value::Number(n))) => format!("soundcloud:users:{n}"),
+        _ => return None,
+    };
+    let tidy = |s: Option<String>, most: usize| -> String {
+        let s = s.unwrap_or_default();
+        let words: Vec<&str> = s.split_whitespace().collect();
+        let mut out: String = words.join(" ").chars().take(most).collect();
+        if words.join(" ").chars().count() > most {
+            out.push('…');
+        }
+        out
+    };
+    let place = [tidy(u.city, 60), tidy(u.country, 60)]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let link = u.permalink_url.as_deref().and_then(|s| {
+        let mut url = https_without_userinfo(s)?;
+        let ours = matches!(
+            url.host_str(),
+            Some("soundcloud.com" | "www.soundcloud.com")
+        );
+        url.set_query(None);
+        url.set_fragment(None);
+        ours.then(|| url.to_string())
+    });
+    user_urn(&urn).then(|| Profile {
+        urn,
+        name: Some(tidy(u.username, 80))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "SoundCloud user".into()),
+        link,
+        avatar: u
+            .avatar_url
+            .as_deref()
+            .and_then(official_artwork_url)
+            .map(|u| u.to_string()),
+        place,
+        about: tidy(u.description, 280),
+        followers: u.followers_count,
+        followings: u.followings_count,
+        tracks: u.track_count,
+    })
+}
+/// SoundCloud writes the same address with the whole name of a person or with the number alone.
+pub fn user_next_url(s: &str, urn: &str, shelf: Shelf) -> Option<Url> {
+    let number = urn.rsplit(':').next()?;
+    [urn.to_owned(), urn.replace(':', "%3A"), number.to_owned()]
+        .iter()
+        .find_map(|who| api_next_url(s, &format!("/users/{who}/{}", shelf.path())))
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct ProviderTrack {
@@ -181,6 +299,53 @@ pub fn merge_unique(existing: &mut Vec<Track>, incoming: Vec<Track>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn profiles_are_tidied_and_checked() {
+        let user = |json: &str| provider_user(serde_json::from_str(json).unwrap());
+        let x = user(r#"{"urn":"soundcloud:users:12","username":" A  b ","city":"Riga","country":null,"description":"one\n\ntwo","followers_count":3,"avatar_url":"https://i1.sndcdn.com/a.jpg","permalink_url":"https://soundcloud.com/ab?x=1"}"#).unwrap();
+        assert_eq!(
+            (x.name.as_str(), x.place.as_str(), x.about.as_str()),
+            ("A b", "Riga", "one two")
+        );
+        assert_eq!(x.link.as_deref(), Some("https://soundcloud.com/ab"));
+        assert_eq!((x.followers, x.tracks), (Some(3), None));
+        assert_eq!(
+            user(r#"{"id":7,"username":null}"#).unwrap().urn,
+            "soundcloud:users:7"
+        );
+        let x = user(r#"{"urn":"soundcloud:users:1","username":"x","avatar_url":"https://evil.example/a.jpg","permalink_url":"https://evil.example/x"}"#).unwrap();
+        assert!(x.link.is_none() && x.avatar.is_none());
+        for bad in [
+            "soundcloud:tracks:1",
+            "soundcloud:users:",
+            "soundcloud:users:1/../2",
+        ] {
+            assert!(
+                user(&format!(r#"{{"urn":"{bad}","username":"x"}}"#)).is_none(),
+                "{bad}"
+            );
+        }
+    }
+    #[test]
+    fn next_pages_of_a_profile_stay_with_that_person() {
+        let next = |s: &str| user_next_url(s, "soundcloud:users:12", Shelf::Followers).is_some();
+        assert!(next(
+            "https://api.soundcloud.com/users/soundcloud:users:12/followers?cursor=1"
+        ));
+        assert!(next(
+            "https://api.soundcloud.com/users/soundcloud%3Ausers%3A12/followers?cursor=1"
+        ));
+        assert!(next(
+            "https://api.soundcloud.com/users/12/followers?cursor=1"
+        ));
+        for bad in [
+            "https://api.soundcloud.com/users/13/followers",
+            "https://api.soundcloud.com/users/12/tracks",
+            "https://evil.example/users/12/followers",
+        ] {
+            assert!(!next(bad), "{bad}");
+        }
+    }
     fn fixture() -> ProviderTrack {
         serde_json::from_str(r#"{"urn":"soundcloud:tracks:123","title":"Test only","user":{"username":"Synthetic"},"duration":91234,"permalink_url":"https://soundcloud.com/synthetic/fixture?secret_token=not-real","artwork_url":"https://i1.sndcdn.com/artwork-fixture.jpg"}"#).unwrap()
     }

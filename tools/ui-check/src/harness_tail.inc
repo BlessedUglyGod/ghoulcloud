@@ -51,6 +51,11 @@ pub fn render_preview(
             *d.app.party.view.borrow_mut() = Arc::new(sample_room());
             Page::Together
         }
+        "profile" => {
+            *d.app.party.view.borrow_mut() = Arc::new(sample_room());
+            d.app.updated_from = Some("0.9.0".into());
+            Page::Profile(sample_visit(&mut d.app))
+        }
         "queue" => Page::Queue,
         "playlist" => Page::Playlist(0),
         "menu" => {
@@ -113,11 +118,42 @@ fn sample_invites() -> ghoulcloud::service::Invites {
     }))
     .unwrap()
 }
+fn sample_profile(n: u32, name: &str) -> ghoulcloud::catalog::Profile {
+    ghoulcloud::catalog::Profile {
+        urn: format!("soundcloud:users:{n}"),
+        name: name.into(),
+        link: Some("https://soundcloud.com/sample".into()),
+        place: "Testville".into(),
+        about: "Made up for this picture. / Придумано для этой картинки.".into(),
+        followers: Some(12),
+        followings: Some(7),
+        tracks: Some(3),
+        ..Default::default()
+    }
+}
+fn sample_visit(app: &mut App) -> String {
+    let x = sample_profile(5, "sample friend");
+    app.visit(&x);
+    let session = app.account.clone().unwrap();
+    let sheet = ghoulcloud::catalog::Sheet {
+        tracks: (20..23).map(cloud).collect(),
+        ..Default::default()
+    };
+    let shelf = ghoulcloud::catalog::Shelf::Tracks;
+    app.visited(x.urn.clone(), Some((shelf, false)), Ok(sheet), session.clone());
+    let sheet = ghoulcloud::catalog::Sheet {
+        people: vec![sample_profile(1, "sample listener"), sample_profile(6, "Пример друга")],
+        ..Default::default()
+    };
+    let shelf = ghoulcloud::catalog::Shelf::Followers;
+    app.visited(x.urn.clone(), Some((shelf, false)), Ok(sheet), session);
+    x.urn
+}
 fn sample_room() -> ghoulcloud::together::View {
     let song = |i: usize| serde_json::to_value(ghoulcloud::together::Song::of(&cloud(i))).unwrap();
     serde_json::from_value(serde_json::json!({
         "now": 90_000, "id": "me", "calls": [],
-        "people": [{"id": "c", "name": "sample friend"}, {"id": "d", "name": "Пример друга", "busy": true}],
+        "people": [{"id": "c", "name": "sample friend", "urn": "soundcloud:users:5"}, {"id": "d", "name": "Пример друга", "busy": true}],
         "room": {"code": "ABCDEFGH", "rev": 3, "turn": 2, "jump": 0,
             "members": [{"id": "me", "name": "sample listener"}, {"id": "b", "name": "second listener"}],
             "now": {"track": song(0), "playing": true, "at": 0, "since": 1000},
@@ -145,6 +181,7 @@ fn sign_in(app: &mut App) {
     app.account_data = Some(api::AccountData {
         key: "sample".into(),
         username: "sample listener".into(),
+        me: Some(sample_profile(1, "sample listener")),
         likes: (0..60).map(cloud).collect(),
         playlists: ["Late bus", "Утро", "Focus"]
             .into_iter()

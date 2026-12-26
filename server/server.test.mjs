@@ -323,6 +323,11 @@ test('together: finding each other, waiting, leaving', async (t) => {
   const seen = (await waits).people;
   assert.ok(Date.now() - quick < 280, 'answered at once');
   assert.equal(seen[0].name, 'bob');
+  // The profile is shown only when it is really theirs, and only while they agree.
+  await b('hello', { urn: 'soundcloud:users:ann' });
+  assert.equal((await a('hello')).people[0].urn, null);
+  await b('hello', { urn: 'soundcloud:users:bob' });
+  assert.equal((await a('hello')).people[0].urn, 'soundcloud:users:bob');
   assert.ok(!JSON.stringify(seen).includes('soundcloud'));
   const ring = b('wait', { rev: 0 });
   await new Promise((ok) => setTimeout(ok, 60));
