@@ -2,7 +2,7 @@
 
 An unofficial Windows music player that uses the SoundCloud API. Written in Rust with egui, no WebView.
 
-> **Just want to listen?** Download the ready app from the [GhoulCloud page](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). SoundCloud sign-in needs an invitation from the author.
+> **Just want to listen?** Download the ready app from the [GhoulCloud page](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). It is free, but this is a closed test, not a public service: SoundCloud sign-in works by invitation only.
 >
 > **Building it yourself?** This source does not work out of the box. It needs your own SoundCloud API credentials and your own hosting. No keys or tokens are included.
 
@@ -36,7 +36,7 @@ Copy `service.example.json` to `service.json` next to the EXE and put your serve
 Where things are in the code: [PROJECT_MAP.md](PROJECT_MAP.md). How sign-in works: [docs/AUTH_ARCHITECTURE.md](docs/AUTH_ARCHITECTURE.md).
 
 ## Contact
-Questions, or want to try the app without your own API access and hosting? Write on Telegram: [@bluntcell](https://t.me/bluntcell). Temporary test access by invitation is possible and can be withdrawn at any time.
+Questions, or want to try the app without your own API access and hosting? Write on Telegram: [@bluntcell](https://t.me/bluntcell). Invitations are given only for testing the app. Access is temporary and can be withdrawn at any time.
 
 ## Credits
 - **BlessedUglyGod**: idea, direction, design decisions, testing.
@@ -50,12 +50,12 @@ Questions, or want to try the app without your own API access and hosting? Write
 ## По-русски
 GhoulCloud это неофициальный музыкальный плеер для Windows на Rust, который работает через API SoundCloud. К компании SoundCloud он отношения не имеет.
 
-**Просто слушать:** готовая программа лежит на [странице GhoulCloud](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). Для входа в SoundCloud нужно приглашение от автора.
+**Просто слушать:** готовая программа лежит на [странице GhoulCloud](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). Она бесплатная, но это закрытый тест, а не публичный сервис: вход в SoundCloud только по приглашению.
 
 **Собрать своё:** исходный код сам по себе не заработает. Нужны свои ключи SoundCloud API (их дают только с подпиской Artist Pro) и свой хостинг для сервера входа. Ключей и токенов здесь нет.
 
 Что нового в каждой версии: [CHANGELOG.md](CHANGELOG.md) и [Releases](https://github.com/BlessedUglyGod/ghoulcloud/releases).
 
-Есть вопросы или хочешь попробовать без своего API и хостинга? Пиши в Telegram: [@bluntcell](https://t.me/bluntcell). Могу дать временный доступ по приглашению.
+Есть вопросы или хочешь попробовать без своего API и хостинга? Пиши в Telegram: [@bluntcell](https://t.me/bluntcell). Приглашение даю только для теста приложения, доступ временный, и я могу его отозвать.
 
 Идея, решения и проверка: BlessedUglyGod. Код, тесты и документация начиная с версии 0.5.0: Claude, ИИ-ассистент компании Anthropic.
