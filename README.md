@@ -9,9 +9,16 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does
-Plays SoundCloud likes, playlists and search results, and music files from the PC. Queue, media keys, own colors, Discord status, sign-in by invitation. English and Russian. Not a full SoundCloud client: no uploads, comments or offline listening.
+## What it does (0.8.0)
+- Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
+- Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.
+- Media keys, also while minimized. Pause twice: next track.
+- Three glass themes, or your own color, gradient and RGB flow. A menu you can rearrange.
+- Discord status, off until the listener says yes.
+- Everyone signs in with their own SoundCloud account and an invitation. The owner manages invitations in the app.
+- English and Russian.
 
+Not a full SoundCloud client: no uploads, comments or offline listening. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 ## What you need
 1. **SoundCloud API credentials.** SoundCloud gives them only with an [Artist Pro subscription](https://developers.soundcloud.com/docs/api/register-app.html).
 2. **Hosting for the sign-in server** in `server/`. It keeps the client secret out of the program. Written for Cloudflare Workers, the free plan is enough for a few people. Steps, in Russian: [docs/SERVER_SETUP_RU.md](docs/SERVER_SETUP_RU.md).
@@ -41,6 +48,8 @@ Questions, or want to try the app without your own API access and hosting? Write
 GhoulCloud это неофициальный музыкальный плеер для Windows на Rust, который работает через API SoundCloud. К компании SoundCloud он отношения не имеет.
 
 **Здесь только исходный код.** Сам по себе он не заработает: нужны свои ключи SoundCloud API (их дают только с подпиской Artist Pro) и свой хостинг для сервера входа. Ключей, токенов и адреса сервера здесь нет.
+
+Что нового в каждой версии: [CHANGELOG.md](CHANGELOG.md) и [Releases](https://github.com/BlessedUglyGod/ghoulcloud/releases).
 
 Есть вопросы или хочешь попробовать без своего API и хостинга? Пиши в Telegram: [@bluntcell](https://t.me/bluntcell). Могу дать временный доступ по приглашению.
 
