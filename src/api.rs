@@ -32,7 +32,7 @@ struct Token {
 fn client() -> Result<Client, String> {
     Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(concat!("GhoulCloud/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("NullCloud/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Could not initialize secure HTTP client".into())

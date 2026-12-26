@@ -150,8 +150,8 @@ pub(super) fn words(lang: Language, s: &str) -> String {
         ("App authorization", "SoundCloud не принял ключ"),
         ("SoundCloud API", "Ответ SoundCloud"),
         (
-            "SoundCloud does not open from the country of this connection",
-            "SoundCloud не открывается из страны, через которую идёт это соединение.",
+            "SoundCloud does not let apps in from the country of this connection",
+            "SoundCloud не пускает приложения из страны, через которую идёт соединение, хотя сам сайт там может работать.",
         ),
         (
             "SoundCloud does not let this network in",
@@ -174,7 +174,7 @@ pub(super) fn words(lang: Language, s: &str) -> String {
             "Не удалось открыть страницу входа",
         ),
         (
-            "GhoulCloud local login port 42967 is busy",
+            "NullCloud local login port 42967 is busy",
             "Порт входа 42967 занят другой программой",
         ),
         (

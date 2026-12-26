@@ -562,7 +562,7 @@ pub fn merge_unique(existing: &mut Vec<Track>, incoming: Vec<Track>) {
 /// looks at the network and not at the account.
 pub fn refusal(body: &str) -> Option<String> {
     if body.contains("from your country") {
-        return Some("SoundCloud does not open from the country of this connection".into());
+        return Some("SoundCloud does not let apps in from the country of this connection".into());
     }
     if body.trim_start().starts_with('<') {
         return Some("SoundCloud does not let this network in".into());

@@ -559,6 +559,49 @@ fn colors(d: &mut Desk) {
     press(d, "Black", "Чёрное");
     assert!(d.app.state.black() && d.app.state.theme == Theme::Blue);
 }
+fn own_mark(d: &mut Desk) {
+    use ghoulcloud::mark::{Hand, Kind};
+    let l = d.app.state.lang;
+    d.key(Key::Num7);
+    d.settle();
+    press(d, "My picture", "Своя картинка");
+    assert_eq!(last(d), "pick mark");
+    assert_eq!(d.app.state.mark.kind, Kind::Paw, "nothing was picked yet");
+    press(d, "Letters", "Буквы");
+    assert_eq!(d.app.state.mark.kind, Kind::Letters);
+    press(d, "Poster", "Плакат");
+    press(d, "Only the edge", "Только контур");
+    assert!(d.app.state.mark.hollow && d.app.state.mark.hand == Hand::Poster);
+    d.tap(d.text_bounds("Z").center());
+    d.settle();
+    d.tick(0.05, vec![Input::Text("12345".into())]);
+    d.settle();
+    assert_eq!(
+        d.app.state.mark.letters.len(),
+        3,
+        "{}",
+        d.app.state.mark.letters
+    );
+    d.key(Key::Escape);
+    d.settle();
+    press(d, "Paw", "Лапа");
+    d.app.state.mark = Default::default();
+    // The word for Discord is told to friends when it is finished.
+    d.app.state.discord.enabled = true;
+    d.settle();
+    let word = |d: &mut Desk, text: &str| {
+        d.app.word = Some(text.into());
+        d.settle();
+        press(d, "Save", "Сохранить");
+        d.app.state.discord.word.clone()
+    };
+    assert_eq!(word(d, "Sound Cloud"), "");
+    assert!(d.app.word.is_some());
+    assert_eq!(word(d, " Zzz "), "Zzz");
+    assert!(d.app.word.is_none());
+    d.app.state.discord = Default::default();
+    let _ = l;
+}
 fn discord_question(d: &mut Desk) {
     let l = d.app.state.lang;
     files(d);
@@ -1144,7 +1187,7 @@ fn layout() {
                 d.app.page = page;
                 d.settle();
             }
-            let name = d.text_bounds("GhoulCloud");
+            let name = d.text_bounds("NullCloud");
             assert!(p.board.contains_rect(name) && !name.intersects(p.search));
         }
     }
@@ -1168,6 +1211,7 @@ pub(super) fn run() {
             search(&mut new());
             account(&mut new());
             colors(&mut new());
+            own_mark(&mut new());
             discord_question(&mut new());
             updates(&mut new());
             together(&mut new());

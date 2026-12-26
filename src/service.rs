@@ -1,4 +1,4 @@
-//! Sign-in through the GhoulCloud server, without IO: its address, the browser's return to this PC,
+//! Sign-in through the NullCloud server, without IO: its address, the browser's return to this PC,
 //! and the server's short error codes. The server is in server/core.mjs.
 use serde::Deserialize;
 use url::Url;

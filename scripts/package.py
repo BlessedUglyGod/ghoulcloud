@@ -32,10 +32,10 @@ for d in ('src','docs','assets','scripts','server','tools/ui-check'):
     for path in (root/d).rglob('*'):
         rel=path.relative_to(root).as_posix()
         if path.is_file() and safe(rel):files[rel]=path
-base='GhoulCloud_'+v
-make(out/(base+'_Source.zip'),files,'GhoulCloud')
+base='NullCloud_'+v
+make(out/(base+'_Source.zip'),files,'NullCloud')
 win={n:root/n for n in ('LICENSE','README.md','assets/rubik/OFL.txt','assets/rubik/README.md','docs/AUTH_ARCHITECTURE.md','CHANGELOG.md')}
-win['GhoulCloud.exe']=exe
+win['NullCloud.exe']=exe
 service=root/'service.json'
 if service.is_file():
     import json
@@ -45,5 +45,5 @@ if service.is_file():
 else: print('NO service.json: friends cannot sign in with this package')
 notes=root/'docs'/'THIRD_PARTY.txt'
 if notes.is_file():win['docs/THIRD_PARTY.txt']=notes
-make(out/(base+'_Windows_x64.zip'),win,'GhoulCloud-'+v)
+make(out/(base+'_Windows_x64.zip'),win,'NullCloud-'+v)
 

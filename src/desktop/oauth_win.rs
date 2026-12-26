@@ -33,7 +33,7 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
     None
 }
 fn answer(stream: &mut TcpStream, status: &str, message: &str) {
-    let html = format!("<!doctype html><meta charset=utf-8><title>GhoulCloud</title><style>body{{background:#100b15;color:#f4ddf0;font:20px system-ui;padding:4rem;max-width:40rem}}h1{{color:#ffa8d0}}</style><h1>GhoulCloud</h1><p>{message}</p><p>Return to the desktop app.</p>");
+    let html = format!("<!doctype html><meta charset=utf-8><title>NullCloud</title><style>body{{background:#100b15;color:#f4ddf0;font:20px system-ui;padding:4rem;max-width:40rem}}h1{{color:#ffa8d0}}</style><h1>NullCloud</h1><p>{message}</p><p>Return to the desktop app.</p>");
     let response = format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{html}", html.len());
     let _ = stream.write_all(response.as_bytes());
 }
@@ -54,7 +54,7 @@ pub fn login_account(
         return Err("Sign-in cancelled.".into());
     }
     let listener = TcpListener::bind(CALLBACK_ADDR).map_err(|_| {
-        "GhoulCloud local login port 42967 is busy; close the other sign-in and try again"
+        "NullCloud local login port 42967 is busy; close the other sign-in and try again"
             .to_string()
     })?;
     listener
@@ -81,7 +81,7 @@ pub fn login_account(
                 };
                 match oauth::validate_callback(&raw, &state) {
                     Ok(code) => {
-                        answer(&mut stream,"200 OK","Authorization response received. Check GhoulCloud to finish connecting your account.");
+                        answer(&mut stream,"200 OK","Authorization response received. Check NullCloud to finish connecting your account.");
                         break code;
                     }
                     Err(CallbackError::Denied) => {
@@ -89,7 +89,7 @@ pub fn login_account(
                         return Err("SoundCloud authorization declined or rejected.".into());
                     }
                     Err(_) => {
-                        answer(&mut stream,"400 Bad Request","This response does not match the current sign-in. Start a fresh sign-in from GhoulCloud.");
+                        answer(&mut stream,"400 Bad Request","This response does not match the current sign-in. Start a fresh sign-in from NullCloud.");
                         continue;
                     }
                 }

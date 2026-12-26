@@ -1,4 +1,4 @@
-# GhoulCloud 0.14.2 · Project map
+# NullCloud 0.15.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -21,6 +21,7 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/desktop/profile_page.rs` | SoundCloud profiles, in memory only |
 | `src/desktop/social.rs` | Feed, recently played, the page of a track with comments, likes, reposts, follows, people and playlists in the search, links |
 | `src/desktop/letters.rs` | Rare alphabets and emoji: which font of Windows has them, read when the first letter comes up |
+- `src/mark.rs`, `src/desktop/mark.rs`: letters or a picture instead of the paw, cut into a shape for the glass.
 | `src/desktop/resume.rs` | The restart after an update: what is handed over and how the window returns |
 | `src/desktop/station_page.rs` | Stations and SoundCloud's selections, in memory only |
 | `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |

@@ -181,10 +181,19 @@ struct Workshop {
     down: Program,
     up: Program,
     empty: glow::VertexArray,
+    /// Instead of the paw, and which kind of it (see paw.frag).
+    mark: Option<(glow::Texture, f32)>,
     scene: Option<Scene>,
 }
 static WORKSHOP: Mutex<Option<Workshop>> = Mutex::new(None);
 static READY: AtomicBool = AtomicBool::new(false);
+/// What is drawn instead of the paw, and whether the card has it already.
+static MARK: Mutex<(Option<ghoulcloud::mark::Shape>, bool)> = Mutex::new((None, true));
+pub(super) fn mark(shape: Option<ghoulcloud::mark::Shape>) {
+    if let Ok(mut m) = MARK.lock() {
+        *m = (shape, false);
+    }
+}
 
 macro_rules! shader {
     ($name:literal) => {
@@ -219,6 +228,7 @@ impl Workshop {
             down: make(shader!("down.frag"))?,
             up: make(shader!("up.frag"))?,
             empty: unsafe { gl.create_vertex_array()? },
+            mark: None,
             scene: None,
         })
     }
@@ -253,6 +263,51 @@ impl Workshop {
             (y1 * h).ceil(),
         ];
         self.quad(gl, p, [w, h], r);
+    }
+    /// Takes over another mark.
+    fn learn(&mut self, gl: &glow::Context) {
+        let Ok(mut m) = MARK.lock() else { return };
+        if std::mem::replace(&mut m.1, true) {
+            return;
+        }
+        if let Some((old, _)) = self.mark.take() {
+            unsafe { gl.delete_texture(old) };
+        }
+        let Some(shape) = m.0.take() else { return };
+        let n = ghoulcloud::mark::SIDE as i32;
+        let bytes: Vec<u8> = shape
+            .points
+            .iter()
+            .flatten()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect();
+        unsafe {
+            let Ok(texture) = gl.create_texture() else {
+                return;
+            };
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            for (name, v) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, v as i32);
+            }
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA16F as i32,
+                n,
+                n,
+                0,
+                glow::RGBA,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(Some(&bytes)),
+            );
+            self.mark = Some((texture, if shape.colored { 2. } else { 1. }));
+        }
     }
     /// The windows of the program differ in size once in a while.
     fn fit(&mut self, gl: &glow::Context, size: [i32; 2]) -> bool {
@@ -423,11 +478,20 @@ pub(super) fn paw(at: Pos2, size: f32, turn: f32, opacity: f32, p: Palette) -> S
     let rect = Rect::from_center_size(at, Vec2::splat(size * 1.6));
     shape(rect, move |w, gl, info, k| {
         let [x0, y0, x1, y1] = pixels(info);
+        w.learn(gl);
         w.grab(gl, [x0, y0, x1, y1], false);
         let Some(s) = &w.scene else { return };
         let q = &w.paw;
         unsafe { gl.use_program(Some(q.id)) };
         q.textures(gl, &[("u_sharp", &s.sharp)]);
+        if let Some((texture, _)) = w.mark {
+            unsafe {
+                gl.active_texture(glow::TEXTURE1);
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                gl.uniform_1_i32(q.places.get("u_mark"), 1);
+            }
+        }
+        q.set(gl, "u_kind", &[w.mark.map_or(0., |m| m.1)]);
         q.set(gl, "u_at", &[(x0 + x1) * 0.5, (y0 + y1) * 0.5, size * k]);
         let (sin, cos) = turn.to_radians().sin_cos();
         q.set(gl, "u_turn", &[cos, sin]);

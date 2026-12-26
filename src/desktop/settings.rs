@@ -37,7 +37,7 @@ impl App {
                     "Скопировать подробности",
                 );
                 if button(ui, name, p, false).clicked() {
-                    ui.ctx().copy_text(format!("GhoulCloud {VERSION}\n{note}"));
+                    ui.ctx().copy_text(format!("NullCloud {VERSION}\n{note}"));
                 }
             }
         }
@@ -106,8 +106,8 @@ impl App {
                 ui,
                 tr(
                     l,
-                    "This copy of GhoulCloud has no sign-in server yet. Music from this PC works without it.",
-                    "К этой копии GhoulCloud ещё не подключён сервер входа. Музыка с этого ПК работает и без него.",
+                    "This copy of NullCloud has no sign-in server yet. Music from this PC works without it.",
+                    "К этой копии NullCloud ещё не подключён сервер входа. Музыка с этого ПК работает и без него.",
                 ),
                 15.,
                 p.soft,
@@ -364,6 +364,7 @@ impl App {
                 }
             });
             self.paint_lines(ui, p);
+            self.mark_lines(ui, p);
             line(ui, p, tr(l, "Language", "Язык"), |ui| {
                 for (t, n) in [
                     (Language::English, "English"),
@@ -428,6 +429,60 @@ impl App {
         });
         self.catalog_card(ui, p);
     }
+    /// What a press leaves behind: the paw, letters, or a picture from this PC.
+    fn mark_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
+        use ghoulcloud::mark::{Hand, Kind, Mark};
+        let l = self.state.lang;
+        let mut next = self.state.mark.clone();
+        line(ui, p, tr(l, "Print", "След"), |ui| {
+            for (k, n) in [
+                (Kind::Paw, tr(l, "Paw", "Лапа")),
+                (Kind::Letters, tr(l, "Letters", "Буквы")),
+                (Kind::Picture, tr(l, "My picture", "Своя картинка")),
+            ] {
+                if button(ui, n, p, next.kind == k).clicked() {
+                    // The first time there is nothing to show yet, later a second press changes it.
+                    if k == Kind::Picture && (next.picture == 0 || next.kind == k) {
+                        self.pick_mark();
+                    } else {
+                        next.kind = k;
+                    }
+                }
+            }
+            let (r, _) = ui.allocate_exact_size(egui::vec2(64., 52.), Sense::hover());
+            ui.painter().add(motion::print(r.center(), 44., 0., 1., p));
+        });
+        if next.kind == Kind::Letters {
+            line(ui, p, tr(l, "Characters", "Знаки"), |ui| {
+                let hint = tr(l, "Up to three", "До трёх знаков");
+                field(ui, "mark-letters", &mut next.letters, hint, p, 150., false);
+                if next.letters.chars().count() > Mark::MOST {
+                    next.letters = next.shown();
+                }
+                let name = tr(l, "Only the edge", "Только контур");
+                if switch(ui, "mark-hollow", name, next.hollow, p) {
+                    next.hollow = !next.hollow;
+                }
+            });
+            line(ui, p, tr(l, "Style", "Стиль"), |ui| {
+                for (h, n) in [
+                    (Hand::Round, tr(l, "Round", "Круглый")),
+                    (Hand::Poster, tr(l, "Poster", "Плакат")),
+                    (Hand::Pen, tr(l, "Handwriting", "От руки")),
+                    (Hand::Book, tr(l, "Book", "Книжный")),
+                    (Hand::Comic, tr(l, "Comic", "Комикс")),
+                ] {
+                    if button(ui, n, p, next.hand == h).clicked() {
+                        next.hand = h;
+                    }
+                }
+            });
+        }
+        if next != self.state.mark {
+            self.state.mark = next;
+            self.save();
+        }
+    }
     /// One color or two, still or flowing. Everything on the page follows at once.
     fn paint_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
         use ghoulcloud::paint::Motion;
@@ -476,7 +531,7 @@ impl App {
             (&mut next.panel, 2, tr(l, "Panels", "Панели")),
             (&mut next.words, 5, tr(l, "Text", "Текст")),
             (&mut next.faint, 6, tr(l, "Small text", "Мелкий текст")),
-            (&mut next.paws, 11, tr(l, "Paws", "Лапы")),
+            (&mut next.paws, 11, tr(l, "Prints", "Следы")),
         ] {
             line(ui, p, n, |ui| {
                 ui.spacing_mut().interact_size = egui::vec2(54., 35.);
@@ -505,7 +560,7 @@ impl App {
     fn version_card(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
         panel(ui, p, |ui| {
-            label(ui, format!("GhoulCloud {VERSION}"), 20., p.text);
+            label(ui, format!("NullCloud {VERSION}"), 20., p.text);
             if !UPDATES {
                 return;
             }
@@ -597,12 +652,41 @@ impl App {
             if !next.enabled {
                 return;
             }
+            line(ui, p, tr(l, "First word", "Первое слово"), |ui| {
+                let mut word = self.word.clone().unwrap_or_else(|| next.word.clone());
+                let hint = ghoulcloud::presence::NAME;
+                let f = field(ui, "discord-word", &mut word, hint, p, 260., false);
+                if f.changed() {
+                    self.word = Some(word.chars().take(ghoulcloud::presence::WORD_MOST).collect());
+                }
+                // Friends see it when it is finished, not letter by letter.
+                let ready = button(ui, tr(l, "Save", "Сохранить"), p, false).clicked();
+                if self.word.is_some() && (ready || f.lost_focus()) {
+                    let word = self.word.clone().unwrap_or_default().trim().to_owned();
+                    if !ghoulcloud::presence::borrowed(&word) {
+                        next.word = word;
+                        self.word = None;
+                    }
+                }
+            });
+            if self
+                .word
+                .as_deref()
+                .is_some_and(ghoulcloud::presence::borrowed)
+            {
+                let text = tr(
+                    l,
+                    "SoundCloud cannot stand here: the card would look like it came from them.",
+                    "SoundCloud сюда поставить нельзя: карточка выглядела бы как от него.",
+                );
+                label(ui, text, 14., p.accent);
+            }
             label(
                 ui,
                 tr(
                     l,
-                    "The button of the card leads to the GhoulCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead.",
-                    "Кнопка карточки ведёт на страницу GhoulCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение.",
+                    "The button of the card leads to the NullCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead.",
+                    "Кнопка карточки ведёт на страницу NullCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение.",
                 ),
                 14.,
                 p.soft,

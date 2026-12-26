@@ -333,7 +333,7 @@ impl App {
             return false;
         }
         let l = self.state.lang;
-        let mark = tr(l, "in GhoulCloud now", "сейчас в GhoulCloud");
+        let mark = tr(l, "in NullCloud now", "сейчас в NullCloud");
         let spoken = format!("{title}. {about}{}", if here { mark } else { "" });
         let resp = interact(ui, r, ("line", id), &spoken);
         let feedback = motion::alive(&resp, true, None);

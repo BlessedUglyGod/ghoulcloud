@@ -307,11 +307,11 @@ fn near(actual: f32, expected: f32, tolerance: f32) {
 
 fn opening(d: &mut Desk) {
     d.tick(0., vec![]);
-    let first = d.text_width("GhoulCloud");
+    let first = d.text_width("NullCloud");
     d.tick(0.4, vec![]);
     assert!(d.shine(), "opening sweep");
     d.capture("01-open-400ms");
-    let full = d.text_width("GhoulCloud");
+    let full = d.text_width("NullCloud");
     near(first / full, 0.94, 0.001);
     d.tick(0.401, vec![]);
     assert!(!d.shine());
@@ -343,8 +343,8 @@ fn prints(d: &mut Desk) {
     d.tick(0.01, vec![]);
     assert_eq!(
         d.marks().len(),
-        3,
-        "glass does not hide the print behind it"
+        4,
+        "glass does not hide the print behind it, and Settings show a sample"
     );
     d.key(Key::Num3);
     d.tick(0.01, vec![]);

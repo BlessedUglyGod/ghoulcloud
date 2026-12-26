@@ -169,8 +169,8 @@ impl App {
                     if button(ui, name, p, true).clicked() {
                         ui.ctx().copy_text(link(&room.code));
                         self.say(
-                            "Link copied. It opens GhoulCloud, or the page to get it.",
-                            "Ссылка скопирована. Она откроет GhoulCloud или страницу, где его скачать.",
+                            "Link copied. It opens NullCloud, or the page to get it.",
+                            "Ссылка скопирована. Она откроет NullCloud или страницу, где его скачать.",
                         );
                     }
                     if button(ui, tr(l, "Copy the code", "Скопировать код"), p, false).clicked() {
@@ -184,8 +184,8 @@ impl App {
                 let hint = if self.state.discord.enabled {
                     tr(
                         l,
-                        "In Discord: press + in a chat and invite to GhoulCloud. To somebody without the app send the link.",
-                        "В Discord: нажми + в чате и пригласи в GhoulCloud. Кому ещё нужно скачать приложение, отправь ссылку.",
+                        "In Discord: press + in a chat and invite to NullCloud. To somebody without the app send the link.",
+                        "В Discord: нажми + в чате и пригласи в NullCloud. Кому ещё нужно скачать приложение, отправь ссылку.",
                     )
                 } else {
                     tr(
@@ -242,7 +242,7 @@ impl App {
         panel(ui, p, |ui| {
             label(
                 ui,
-                tr(l, "People in GhoulCloud", "Люди в GhoulCloud"),
+                tr(l, "People in NullCloud", "Люди в NullCloud"),
                 18.,
                 p.text,
             );

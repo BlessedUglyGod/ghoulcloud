@@ -1,0 +1,194 @@
+//! Letters from a font, or the listener's own picture, as a flat shape for the glass.
+use super::*;
+use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
+use ghoulcloud::mark::{self, Hand, Kind, Mark, FLAT, SPAN};
+
+const PICTURE: &str = "mark.png";
+
+fn windows(name: &str) -> Option<FontArc> {
+    let data = std::fs::read(std::path::Path::new("C:/Windows/Fonts").join(name)).ok()?;
+    FontArc::try_from_vec(data).ok()
+}
+fn round() -> Option<FontArc> {
+    FontArc::try_from_slice(include_bytes!("../../assets/rubik/Bold.ttf")).ok()
+}
+fn letters(text: &str, hand: Hand) -> Option<Vec<u8>> {
+    let own = match hand {
+        Hand::Round => round(),
+        Hand::Poster => windows("impact.ttf"),
+        Hand::Pen => windows("segoescb.ttf"),
+        Hand::Book => windows("georgiaz.ttf"),
+        Hand::Comic => windows("comicbd.ttf"),
+    };
+    let mut fonts: Vec<FontArc> = own.or_else(round).into_iter().collect();
+    // A letter this font does not have comes from another one.
+    let mut chosen = vec![];
+    let mut more = ["segoeuib.ttf", "seguisym.ttf", "seguiemj.ttf"].into_iter();
+    for c in text.chars() {
+        let mut i = 0;
+        loop {
+            if i == fonts.len() {
+                match more.next() {
+                    Some(name) => fonts.extend(windows(name)),
+                    None => break,
+                }
+                continue;
+            }
+            if fonts[i].glyph_id(c).0 != 0 {
+                chosen.push((i, c));
+                break;
+            }
+            i += 1;
+        }
+    }
+    let set = |scale: f32| {
+        let (mut x, mut out) = (0., vec![]);
+        for (i, c) in &chosen {
+            let f = fonts[*i].as_scaled(PxScale::from(scale));
+            let id = f.glyph_id(*c);
+            let glyph = id.with_scale_and_position(scale, point(x, 0.));
+            x += f.h_advance(id);
+            out.extend(f.outline_glyph(glyph));
+        }
+        out
+    };
+    let bounds = |all: &[ab_glyph::OutlinedGlyph]| {
+        all.iter()
+            .map(|g| g.px_bounds())
+            .reduce(|a, b| ab_glyph::Rect {
+                min: point(a.min.x.min(b.min.x), a.min.y.min(b.min.y)),
+                max: point(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),
+            })
+    };
+    // Once to see how large they are, once in the size that fills the place.
+    let first = bounds(&set(200.))?;
+    let one = FLAT as f32 / SPAN;
+    let fit = (one * 1.18 / first.width()).min(one * 0.96 / first.height());
+    let all = set(200. * fit);
+    let r = bounds(&all)?;
+    let middle = FLAT as f32 * 0.5;
+    let (left, top) = (
+        middle - (r.min.x + r.max.x) * 0.5,
+        middle - (r.min.y + r.max.y) * 0.5,
+    );
+    let mut flat = vec![255u8; FLAT * FLAT * 4];
+    flat.chunks_exact_mut(4).for_each(|p| p[3] = 0);
+    for g in all {
+        let at = g.px_bounds().min;
+        g.draw(|x, y, c| {
+            let x = (at.x + left).round() as i32 + x as i32;
+            let y = (at.y + top).round() as i32 + y as i32;
+            if (0..FLAT as i32).contains(&x) && (0..FLAT as i32).contains(&y) {
+                let p = &mut flat[(y as usize * FLAT + x as usize) * 4 + 3];
+                *p = (*p).max((c * 255.) as u8);
+            }
+        });
+    }
+    Some(flat)
+}
+fn decode(path: &std::path::Path) -> Option<image::RgbaImage> {
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let size = (FLAT as f32 / SPAN) as u32;
+    let small = reader
+        .decode()
+        .ok()?
+        .resize(size, size, image::imageops::FilterType::Triangle);
+    Some(small.to_rgba8())
+}
+fn picture(path: &std::path::Path) -> Option<Vec<u8>> {
+    let img = decode(path)?;
+    let (w, h) = img.dimensions();
+    // Without holes of its own the picture gets round corners.
+    let whole = img.pixels().all(|p| p.0[3] > 250);
+    let round = w.min(h) as f32 * 0.24;
+    let mut flat = vec![0u8; FLAT * FLAT * 4];
+    let (left, top) = ((FLAT as u32 - w) / 2, (FLAT as u32 - h) / 2);
+    for (x, y, p) in img.enumerate_pixels() {
+        let mut c = p.0;
+        let deep = |v: u32, n: u32| (round - (v.min(n - 1 - v)) as f32).max(0.);
+        if whole && deep(x, w).hypot(deep(y, h)) > round {
+            c[3] = 0;
+        }
+        let i = ((top + y) as usize * FLAT + (left + x) as usize) * 4;
+        flat[i..i + 4].copy_from_slice(&c);
+    }
+    Some(flat)
+}
+impl App {
+    /// The window and the glass learn about another mark, and draw the paw when it cannot be made.
+    pub(super) fn follow_mark(&mut self, ctx: &egui::Context) {
+        if self.told_mark == self.state.mark {
+            return;
+        }
+        self.told_mark = self.state.mark.clone();
+        let m = &self.told_mark;
+        let flat = match m.kind {
+            Kind::Paw => None,
+            Kind::Letters => letters(&m.shown(), m.hand),
+            Kind::Picture => picture(&self.path.with_file_name(PICTURE)),
+        };
+        let colored = m.kind == Kind::Picture;
+        let shape = flat.map(|f| mark::cut(&f, m.hollow && !colored, colored));
+        plain_mark(ctx, shape.as_ref());
+        lens::mark(shape);
+    }
+    /// A copy goes next to the settings, so the original may be moved or deleted.
+    pub(super) fn pick_mark(&mut self) {
+        if std::mem::replace(&mut self.importing, true) {
+            return;
+        }
+        let tx = self.sender.clone();
+        let to = self.path.with_file_name(PICTURE);
+        thread::spawn(move || {
+            let from = rfd::FileDialog::new()
+                .add_filter("PNG, JPG, WebP", &["png", "jpg", "jpeg", "webp"])
+                .pick_file();
+            let done = from.map(|from| {
+                let img = decode(&from)?;
+                let temp = to.with_extension("tmp");
+                img.save_with_format(&temp, image::ImageFormat::Png).ok()?;
+                std::fs::rename(&temp, &to).ok()
+            });
+            let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
+                app.importing = false;
+                match done {
+                    Some(Some(())) => {
+                        app.state.mark = Mark {
+                            kind: Kind::Picture,
+                            picture: app.state.mark.picture.wrapping_add(1),
+                            ..app.state.mark.clone()
+                        };
+                        app.save();
+                    }
+                    Some(None) => app.say(
+                        "This picture could not be read. PNG, JPG and WebP work.",
+                        "Эту картинку не удалось открыть. Подойдут PNG, JPG и WebP.",
+                    ),
+                    None => {}
+                }
+            })));
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn letters_fill_the_place() {
+        for (text, hand) in [("Z", Hand::Round), ("7", Hand::Poster), ("Жук", Hand::Pen)] {
+            let flat = letters(text, hand).unwrap();
+            let there = flat.chunks_exact(4).filter(|p| p[3] > 127).count();
+            assert!(there > FLAT * FLAT / 20, "{text} {there}");
+        }
+        assert!(letters("", Hand::Round).is_none());
+    }
+}

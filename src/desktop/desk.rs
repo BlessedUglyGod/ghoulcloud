@@ -12,7 +12,9 @@ const KEYS: [egui::Key; 7] = [
     egui::Key::Num6,
     egui::Key::Num7,
 ];
-const FIELDS: [&str; 12] = [
+const FIELDS: [&str; 14] = [
+    "discord-word",
+    "mark-letters",
     "comment",
     "invite-label",
     "invite-edit",
@@ -310,7 +312,10 @@ impl App {
                 zone(ui, page, ("content", format!("{:?}", self.page)), |ui| {
                     let bed = ui.painter().add(egui::Shape::Noop);
                     let mut top = 0.;
+                    // A finger drags the page. A mouse that moves and presses at once would throw it away.
+                    let finger = ui.input(|i| i.any_touches());
                     let mut area = egui::ScrollArea::vertical()
+                        .drag_to_scroll(finger)
                         .id_salt(("body", format!("{:?}", self.page)))
                         .scroll_bar_rect(page.with_max_y(plan.content.bottom()))
                         .auto_shrink([false, false]);
@@ -379,7 +384,7 @@ impl App {
                 pos2(plan.menu.left() + 8., plan.search.top() - 2.),
                 pos2(plan.menu.right() + 2., plan.search.bottom() + 2.),
             ),
-            "GhoulCloud",
+            "NullCloud",
             29.,
             700,
             p.text,

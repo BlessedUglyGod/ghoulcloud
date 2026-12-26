@@ -1,4 +1,4 @@
-//! Lets Discord start GhoulCloud when an invitation is accepted and the app is closed.
+//! Lets Discord start NullCloud when an invitation is accepted and the app is closed.
 //! Discord opens the address discord-<application>://, which Windows looks up for this user.
 //! Invitation links open ghoulcloud://join/CODE. When the app runs already, the second copy hands
 //! the code over through a pipe that only this Windows user can write to.
@@ -97,7 +97,7 @@ fn scheme(name: &str) {
     };
     let exe = exe.display();
     let key = format!(r"Software\Classes\{name}");
-    set(&key, "", "URL:GhoulCloud");
+    set(&key, "", "URL:NullCloud");
     set(&key, "URL Protocol", "");
     set(&format!(r"{key}\DefaultIcon"), "", &format!("{exe},0"));
     set(

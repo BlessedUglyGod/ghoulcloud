@@ -120,7 +120,7 @@ impl Print {
 fn paws_scale(board: Rect) -> f32 {
     (board.width() / 1180.).min(board.height() / 676.).min(1.)
 }
-fn print(at: Pos2, size: f32, angle: f32, opacity: f32, p: Palette) -> Shape {
+pub(super) fn print(at: Pos2, size: f32, angle: f32, opacity: f32, p: Palette) -> Shape {
     if lens::ready() {
         lens::paw(at, size, angle, (opacity * 3.2).min(1.), p)
     } else {

@@ -41,5 +41,5 @@ fn main() -> eframe::Result<()> {
 }
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("GhoulCloud desktop is built for Windows. Use cargo test for portable state tests.");
+    eprintln!("NullCloud desktop is built for Windows. Use cargo test for portable state tests.");
 }

@@ -1,10 +1,12 @@
-# GhoulCloud
+# NullCloud
+
+*Formerly GhoulCloud. The address of this repository, the settings folder and the update file keep the old name, so that older copies go on updating themselves.*
 
 An unofficial Windows music player that uses the SoundCloud API. Written in Rust with egui, no WebView.
 
 ![The window, with made-up tracks](docs/window.jpg)
 
-> **Just want to listen?** Download the ready app from the [GhoulCloud page](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). It is free, but this is a closed test, not a public service: SoundCloud sign-in works by invitation only.
+> **Just want to listen?** Download the ready app from the [NullCloud page](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). It is free, but this is a closed test, not a public service: SoundCloud sign-in works by invitation only.
 >
 > **Building it yourself?** This source does not work out of the box. It needs your own SoundCloud API credentials and your own hosting. No keys or tokens are included.
 
@@ -13,7 +15,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does (0.14.2)
+## What it does (0.15.0)
 - Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
 - Music does not end: after the last result or the last track of a list the app goes on with similar ones, also while minimized.
 - Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.
@@ -27,7 +29,8 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Media keys, also while minimized. Pause twice: next track.
 - Liquid glass drawn by the graphics card: it blurs what lies behind and bends it at the edges. Without OpenGL 3.1 the window is painted in a plain way.
 - Black with grey by default. Three more colors, or your own accent, background, panels, text and paws, gradient and RGB flow. A menu you can rearrange.
-- Discord status, off until the listener says yes.
+- Discord status, off until the listener says yes, with a first word of your own.
+- The paws can be replaced by letters, digits or your own picture.
 - Updates itself with one signed file and restarts unnoticed when nothing plays.
 - Everyone signs in with their own SoundCloud account and an invitation. The owner manages invitations in the app.
 - English and Russian.
@@ -59,9 +62,9 @@ Questions, or want to try the app without your own API access and hosting? Write
 ---
 
 ## По-русски
-GhoulCloud это неофициальный музыкальный плеер для Windows на Rust, который работает через API SoundCloud. К компании SoundCloud он отношения не имеет.
+NullCloud это неофициальный музыкальный плеер для Windows на Rust, который работает через API SoundCloud. К компании SoundCloud он отношения не имеет.
 
-**Просто слушать:** готовая программа лежит на [странице GhoulCloud](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). Она бесплатная, но это закрытый тест, а не публичный сервис: вход в SoundCloud только по приглашению.
+**Просто слушать:** готовая программа лежит на [странице NullCloud](https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud). Она бесплатная, но это закрытый тест, а не публичный сервис: вход в SoundCloud только по приглашению.
 
 **Собрать своё:** исходный код сам по себе не заработает. Нужны свои ключи SoundCloud API (их дают только с подпиской Artist Pro) и свой хостинг для сервера входа. Ключей и токенов здесь нет.
 

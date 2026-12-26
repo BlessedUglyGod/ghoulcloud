@@ -1,4 +1,4 @@
-//! Talking to the GhoulCloud sign-in server. No secret of ours is involved on this side.
+//! Talking to the NullCloud sign-in server. No secret of ours is involved on this side.
 use super::*;
 use ghoulcloud::service::{self, Return};
 use std::{
@@ -152,7 +152,7 @@ impl Server {
 }
 
 fn page(title: &str, text: &str) -> Vec<u8> {
-    let html = format!("<!doctype html><meta charset=utf-8><title>GhoulCloud</title><style>body{{background:#160d18;color:#fff1f8;font:20px/1.5 system-ui;padding:4rem;max-width:40rem}}h1{{color:#ffa8d0}}</style><h1>{title}</h1><p>{text}</p>");
+    let html = format!("<!doctype html><meta charset=utf-8><title>NullCloud</title><style>body{{background:#160d18;color:#fff1f8;font:20px/1.5 system-ui;padding:4rem;max-width:40rem}}h1{{color:#ffa8d0}}</style><h1>{title}</h1><p>{text}</p>");
     format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{html}", html.len()).into_bytes()
 }
 fn header(stream: &mut std::net::TcpStream) -> Option<String> {
@@ -218,12 +218,9 @@ pub fn login(
         match back {
             Some(Return::Ticket(t)) => {
                 let _ = stream.write_all(&if russian {
-                    page(
-                        "Готово",
-                        "Вернись в GhoulCloud. Эту страницу можно закрыть.",
-                    )
+                    page("Готово", "Вернись в NullCloud. Эту страницу можно закрыть.")
                 } else {
-                    page("Done", "Go back to GhoulCloud. You can close this page.")
+                    page("Done", "Go back to NullCloud. You can close this page.")
                 });
                 break t;
             }
@@ -231,12 +228,12 @@ pub fn login(
                 let _ = stream.write_all(&if russian {
                     page(
                         "Вход не выполнен",
-                        "Причина написана в GhoulCloud. Эту страницу можно закрыть.",
+                        "Причина написана в NullCloud. Эту страницу можно закрыть.",
                     )
                 } else {
                     page(
                         "Not signed in",
-                        "GhoulCloud shows the reason. You can close this page.",
+                        "NullCloud shows the reason. You can close this page.",
                     )
                 });
                 return Err(service::explain(&code, None));

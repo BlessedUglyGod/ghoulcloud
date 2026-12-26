@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.15.0 · 2026-12-27 · NullCloud
+- The app is called NullCloud now. Sign-in, settings, saved tracks and updates stay: only the name people see has changed.
+- Discord: the first word of the card can be your own. SoundCloud and spellings close to it are refused.
+- The paws can be replaced by up to three letters or digits, in five styles, solid or as an outline, or by your own picture.
+
 ## 0.14.2 · 2026-12-27 · The reason of a refusal
 - When SoundCloud refuses the first request after the sign-in, the sign-in is kept and Try again is enough.
 - The app says why SoundCloud refused: the country of the connection, the network, or its own reason, not only HTTP 403. The details can be copied.

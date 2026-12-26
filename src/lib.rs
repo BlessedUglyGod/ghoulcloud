@@ -1,6 +1,7 @@
 pub mod catalog;
 pub mod flow;
 pub mod hls;
+pub mod mark;
 pub mod oauth;
 pub mod paint;
 pub mod presence;
@@ -110,9 +111,11 @@ pub struct State {
     /// The black desk instead of `theme`. None: never chosen, see `black`.
     pub black: Option<bool>,
     pub updates_off: bool,
+    /// What a press on an empty place leaves behind.
+    pub mark: mark::Mark,
     /// Comments of others stay on the page of the track and do not come up while it plays.
     pub comments_off: bool,
-    /// May others in GhoulCloud see the listener in the list. None: not asked yet.
+    /// May others in NullCloud see the listener in the list. None: not asked yet.
     pub visible: Option<bool>,
     /// Catalog tracks saved here, and the account that saved each. The account is a one-way label.
     pub owners: HashMap<String, String>,
@@ -176,6 +179,7 @@ impl Default for State {
             paint: paint::Paint::default(),
             black: None,
             updates_off: false,
+            mark: mark::Mark::default(),
             comments_off: false,
             visible: None,
             owners: HashMap::new(),

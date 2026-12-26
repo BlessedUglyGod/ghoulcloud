@@ -60,5 +60,5 @@ if (process.argv[1]?.endsWith('node.mjs')) {
     key: need('BROKER_KEY'), adminKey: need('ADMIN_KEY'), contact: process.env.CONTACT,
     ...(test && { auth: test, api: test }),
     store: fileStore(process.env.STORE ?? 'sign-in-data.json'),
-  }).listen(port, '127.0.0.1', () => console.log(`GhoulCloud sign-in server on 127.0.0.1:${port}`));
+  }).listen(port, '127.0.0.1', () => console.log(`NullCloud sign-in server on 127.0.0.1:${port}`));
 }

@@ -809,9 +809,46 @@ pub(super) fn field_with(
     }
     response
 }
+/// Letters or a picture instead of the paw, for a window without the graphics card.
+static MARK: std::sync::Mutex<Option<(egui::TextureHandle, bool)>> = std::sync::Mutex::new(None);
+pub(super) fn plain_mark(ctx: &egui::Context, shape: Option<&ghoulcloud::mark::Shape>) {
+    let made = shape.filter(|_| !lens::ready()).map(|s| {
+        let edge = ghoulcloud::mark::SPAN / ghoulcloud::mark::SIDE as f32;
+        let point = |[r, g, b, d]: &[f32; 4]| {
+            let there = (0.5 - d / edge).clamp(0., 1.);
+            let c = if s.colored { [*r, *g, *b] } else { [1.; 3] };
+            let [r, g, b, a] = [c[0], c[1], c[2], there].map(|v| (v * 255.) as u8);
+            C::from_rgba_unmultiplied(r, g, b, a)
+        };
+        let image = egui::ColorImage {
+            size: [ghoulcloud::mark::SIDE; 2],
+            pixels: s.points.iter().map(point).collect(),
+        };
+        (
+            ctx.load_texture("mark", image, Default::default()),
+            s.colored,
+        )
+    });
+    if let Ok(mut m) = MARK.lock() {
+        *m = made;
+    }
+}
 /// A print without the graphics card: four toes and a pad.
 pub(super) fn paw_shape(at: Pos2, size: f32, turn: f32, color: C) -> Shape {
     let rotation = egui::emath::Rot2::from_angle(turn.to_radians());
+    if let Some((t, colored)) = MARK.lock().ok().and_then(|m| m.clone()) {
+        let mut mesh = egui::Mesh::with_texture(t.id());
+        let r = Rect::from_center_size(at, Vec2::splat(size * ghoulcloud::mark::SPAN));
+        let whole = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
+        let tint = if colored {
+            C::WHITE.gamma_multiply((color.a() as f32 / 255. * 3.).min(1.))
+        } else {
+            color
+        };
+        mesh.add_rect_with_uv(r, whole, tint);
+        mesh.rotate(rotation, at);
+        return Shape::mesh(mesh);
+    }
     let dots = [
         (0.5, 0.69, 0.5, 0.42),
         (0.14, 0.42, 0.21, 0.27),

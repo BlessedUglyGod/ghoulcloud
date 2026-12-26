@@ -58,7 +58,7 @@ fn fetch(path: &str, most: u64) -> Result<Vec<u8>, String> {
     let res = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(300))
-        .user_agent("GhoulCloud")
+        .user_agent("NullCloud")
         .https_only(test.is_none())
         .build()
         .map_err(|_| no())?

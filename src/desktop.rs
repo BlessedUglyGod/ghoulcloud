@@ -19,7 +19,9 @@ use std::{
 #[path = "api.rs"]
 mod api;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const TITLE: &str = "GhoulCloud";
+const TITLE: &str = "NullCloud";
+/// The app's name before 0.15.0. A window of that version may still be open.
+const OLD_TITLE: &str = "GhoulCloud";
 
 #[path = "desktop/account.rs"]
 mod account;
@@ -45,6 +47,8 @@ mod letters;
 mod live;
 #[path = "desktop/local_library.rs"]
 mod local_library;
+#[path = "desktop/mark.rs"]
+mod mark;
 #[path = "desktop/media.rs"]
 mod media;
 #[path = "desktop/motion.rs"]
@@ -270,6 +274,7 @@ pub fn run(resumed: bool, code: Option<String>) -> eframe::Result<()> {
             invite_link::hand_over(code);
         }
         single_instance::show_running(TITLE);
+        single_instance::show_running(OLD_TITLE);
         return Ok(());
     };
     let quiet = before.as_ref().is_some_and(|r| !r.front);
@@ -287,7 +292,7 @@ pub fn run(resumed: bool, code: Option<String>) -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "GhoulCloud",
+        "NullCloud",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc, before, code)))),
     )

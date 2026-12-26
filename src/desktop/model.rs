@@ -201,6 +201,10 @@ struct App {
     discord_here: Option<bool>,
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
+    /// The word for the card while it is being typed.
+    word: Option<String>,
+    /// The mark the glass knows.
+    told_mark: ghoulcloud::mark::Mark,
     update: Option<Result<Option<String>, String>>,
     visits: HashMap<String, profile_page::Visit>,
     social: social::Social,
@@ -242,6 +246,8 @@ impl App {
         let (sender, events) = mpsc::channel();
         Self {
             told: state.discord.clone(),
+            word: None,
+            told_mark: Default::default(),
             update: None,
             state,
             path,

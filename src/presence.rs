@@ -28,10 +28,78 @@ pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/g
 #[serde(default)]
 pub struct Prefs {
     pub enabled: bool,
-    /// Off: friends see that GhoulCloud plays, without the title and artist.
+    /// Off: friends see that NullCloud plays, without the title and artist.
     pub share_track: bool,
     /// The one question, whether to show the card, was answered.
     pub asked: bool,
+    /// What stands after "Listening to". Empty: the name of the app.
+    pub word: String,
+}
+/// What the card calls the app by itself.
+pub const NAME: &str = "NullCloud";
+pub const WORD_MOST: usize = 32;
+/// The card must not look like it came from SoundCloud, however the name is spelled.
+pub fn borrowed(word: &str) -> bool {
+    let plain = |c: char| {
+        let c = match c as u32 {
+            n @ 0xFF01..=0xFF5E => char::from_u32(n - 0xFEE0).unwrap_or(c),
+            _ => c,
+        };
+        match c.to_lowercase().next().unwrap_or(c) {
+            '0' | 'о' | 'ο' | 'ö' | 'ó' | 'ò' | 'ô' | 'õ' | 'ø' | 'ő' => 'o',
+            '5' | '$' | 'ѕ' | 'ś' | 'š' | 'ş' => 's',
+            '1' | '|' | '!' | 'і' | 'ӏ' | 'ı' | 'i' | 'ł' => 'l',
+            'с' | 'ϲ' | '(' | 'ç' | 'ć' | 'č' => 'c',
+            'ü' | 'ú' | 'ù' | 'û' | 'υ' | 'ս' | 'v' => 'u',
+            'ñ' | 'ń' | 'ո' | 'п' => 'n',
+            'ԁ' | 'ď' | 'đ' => 'd',
+            c => c,
+        }
+    };
+    let latin: String = word
+        .chars()
+        .map(plain)
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    let mut once: Vec<char> = latin.chars().collect();
+    once.dedup();
+    let once: String = once.into_iter().collect();
+    let low = word.to_lowercase();
+    let mut russian: Vec<char> = low.chars().filter(|c| c.is_alphabetic()).collect();
+    russian.dedup();
+    let russian: String = russian.into_iter().collect();
+    ["soundcloud", "soundcld", "sndcld", "sndcloud"]
+        .iter()
+        .any(|w| once.contains(w))
+        || [
+            "саундклауд",
+            "саунклауд",
+            "саундклоуд",
+            "соундклауд",
+            "саундклаут",
+        ]
+        .iter()
+        .any(|w| russian.contains(w))
+}
+impl Prefs {
+    pub fn name(&self) -> String {
+        let word: String = self
+            .word
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(WORD_MOST)
+            .collect();
+        let word = word.trim();
+        // Signs without a shape would leave an empty place.
+        if !word
+            .chars()
+            .any(|c| c.is_alphanumeric() || c as u32 > 0x2190)
+            || borrowed(word)
+        {
+            return NAME.into();
+        }
+        word.into()
+    }
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -39,6 +107,7 @@ impl Default for Prefs {
             enabled: false,
             share_track: true,
             asked: false,
+            word: String::new(),
         }
     }
 }
@@ -81,9 +150,10 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
     let mut a = match now {
         Some(n) => activity(n, prefs, russian),
         None => json!({
+            "name": prefs.name(),
             "type": 2,
             "instance": false,
-            "assets": { "large_image": ICON, "large_text": "GhoulCloud" },
+            "assets": { "large_image": ICON, "large_text": "NullCloud" },
         }),
     };
     // The number of people stands behind the second line, so that one says what they do. Discord
@@ -93,7 +163,7 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
         let gap = if by.is_empty() { "" } else { " · " };
         line(&format!("{}{gap}{by}", n.title.trim()))
     });
-    a["details"] = json!(track.unwrap_or_else(|| "GhoulCloud".into()));
+    a["details"] = json!(track.unwrap_or_else(|| "NullCloud".into()));
     a["state"] = json!(if russian {
         "Слушаем вместе"
     } else {
@@ -138,10 +208,11 @@ pub fn joining(op: u32, body: &[u8]) -> Option<Option<String>> {
 }
 pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
     let mut a = json!({
+        "name": prefs.name(),
         "type": 2, // Listening
-        "status_display_type": 0, // "Listening to GhoulCloud" in the member list
+        "status_display_type": 0, // "Listening to NullCloud" in the member list
         "instance": false,
-        "assets": { "large_image": ICON, "large_text": "GhoulCloud" },
+        "assets": { "large_image": ICON, "large_text": "NullCloud" },
     });
     let mut time = json!({ "start": now.started_ms });
     if let Some(len) = now.length_ms.filter(|n| *n > 0) {
@@ -164,9 +235,9 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
         }
     }
     let label = if russian {
-        "Скачать GhoulCloud"
+        "Скачать NullCloud"
     } else {
-        "Get GhoulCloud"
+        "Get NullCloud"
     };
     a["buttons"] = json!([{ "label": label, "url": PAGE }]);
     a
@@ -254,6 +325,50 @@ mod tests {
         assert_eq!(a["buttons"][0]["url"], PAGE);
     }
     #[test]
+    fn the_first_word_is_the_listeners_own() {
+        let name = |w: &str| {
+            let p = Prefs {
+                word: w.into(),
+                ..Prefs::default()
+            };
+            activity(&song(), &p, false)["name"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(name(""), NAME);
+        assert_eq!(name("  Zzz radio "), "Zzz radio");
+        assert_eq!(name("облако"), "облако");
+        assert_eq!(name("\u{200b}"), NAME);
+        assert_eq!(name(&"x".repeat(99)).len(), WORD_MOST);
+        for bad in [
+            "SoundCloud",
+            "sound cloud",
+            "S0UND-CL0UD",
+            "Sоundсlоud",
+            "my soundcloud!",
+            "ｓｏｕｎｄｃｌｏｕｄ",
+            "soundd cloudd",
+            "$ound(loud",
+            "S.o.u.n.d.C.l.o.u.d",
+            "Саундклауд",
+            "саунд клауд",
+            "sound\u{200b}cloud",
+            "SoundCIoud",
+        ] {
+            assert_eq!(name(bad), NAME, "{bad}");
+        }
+        let p = Prefs {
+            word: "Z".into(),
+            ..Prefs::default()
+        };
+        let room = Room {
+            code: "ABCDEFGH".into(),
+            members: 1,
+        };
+        assert_eq!(room_activity(None, &room, &p, false)["name"], "Z");
+    }
+    #[test]
     fn a_session_invites_instead_of_buttons() {
         let room = Room {
             code: "ABCDEFGH".into(),
@@ -274,7 +389,7 @@ mod tests {
         p.share_track = false;
         let a = room_activity(Some(&song()), &room, &p, true);
         assert!(!a.to_string().contains("Night bus"));
-        assert_eq!(a["details"], "GhoulCloud");
+        assert_eq!(a["details"], "NullCloud");
         p.share_track = true;
         let a = room_activity(Some(&song()), &room, &p, true);
         assert_eq!(
@@ -284,7 +399,7 @@ mod tests {
         let a = room_activity(None, &room, &p, false);
         assert_eq!(
             (&a["details"], &a["state"]),
-            (&json!("GhoulCloud"), &json!("Listening together"))
+            (&json!("NullCloud"), &json!("Listening together"))
         );
         assert_eq!(
             (a["type"].as_i64(), a["party"]["privacy"].as_i64()),

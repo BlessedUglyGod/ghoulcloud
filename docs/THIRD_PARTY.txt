@@ -1,4 +1,4 @@
-GhoulCloud — Rust dependency license index
+NullCloud — Rust dependency license index
 Windows dependency graph from Cargo.lock. Included notices below are redistributed verbatim. Rubik attribution and OFL are in assets/rubik/. Native operating-system libraries are not bundled.
 
 ab_glyph 0.2.33 | Apache-2.0 | #1
