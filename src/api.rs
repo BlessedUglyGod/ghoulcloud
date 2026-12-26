@@ -123,6 +123,26 @@ impl Session {
             Way::Key { .. } => Err("Only the owner can do this".into()),
         }
     }
+    /// Listening together goes through the sign-in server. `wait`: it answers when something happens.
+    pub fn together(
+        &self,
+        body: &serde_json::Value,
+        wait: bool,
+    ) -> Result<ghoulcloud::together::View, String> {
+        match &self.way {
+            Way::Server { server, session } => {
+                server.together(session, body, if wait { 60 } else { 20 })
+            }
+            Way::Key { .. } => Err("Listening together needs the sign-in server".into()),
+        }
+    }
+    pub fn together_bye(&self) -> Result<(), String> {
+        let Way::Server { server, session } = &self.way else {
+            return Ok(());
+        };
+        let body = serde_json::json!({ "op": "leave" });
+        server.together(session, &body, 2).map(|_| ())
+    }
     fn remember(&self) {
         if !self.account {
             return;

@@ -80,7 +80,31 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 47] = [
+    const KNOWN: [(&str, &str); 53] = [
+        (
+            "This session is over or the code is wrong",
+            "Сеанс закончился или код неверный.",
+        ),
+        (
+            "Eight people listen there already",
+            "Там уже восемь человек, мест нет.",
+        ),
+        (
+            "The common queue is full",
+            "Общая очередь заполнена, сначала убери что-нибудь.",
+        ),
+        (
+            "This person is not here any more",
+            "Этого человека сейчас нет в сети.",
+        ),
+        (
+            "This track does not play here, the others hear it",
+            "Этот трек у тебя не играет, остальные его слышат.",
+        ),
+        (
+            "Listening together needs the sign-in server",
+            "Слушать вместе можно только со входом через сервер.",
+        ),
         (
             "The file was moved or deleted",
             "файл переместили или удалили",

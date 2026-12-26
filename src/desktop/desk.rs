@@ -3,14 +3,15 @@
 use super::*;
 use egui::{pos2, vec2, Align2};
 use ghoulcloud::Nav;
-const KEYS: [egui::Key; 5] = [
+const KEYS: [egui::Key; 6] = [
     egui::Key::Num1,
     egui::Key::Num2,
     egui::Key::Num3,
     egui::Key::Num4,
     egui::Key::Num5,
+    egui::Key::Num6,
 ];
-const FIELDS: [&str; 12] = [
+const FIELDS: [&str; 13] = [
     "invite-label",
     "invite-edit",
     "invite",
@@ -21,6 +22,7 @@ const FIELDS: [&str; 12] = [
     "rename",
     "client-id",
     "client-secret",
+    "room-code",
     "discord-label",
     "discord-link",
 ];
@@ -55,7 +57,7 @@ impl Plan {
         let bottom = player.top() - 12.;
         let left = board.left() + 16.;
         let step = if narrow { 42. } else { 46. };
-        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * 5. + 14.));
+        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * 6. + 14.));
         let lists = Rect::from_min_max(pos2(left, menu.bottom() + 10.), pos2(left + rail, bottom));
         let wide = size.x >= 1180. && deck_in_use;
         let side_w = (size.x * 0.21).clamp(258., 350.);
@@ -106,6 +108,11 @@ fn nav(lang: Language, n: Nav) -> (Page, &'static str, Icon) {
             tr(lang, "Library", "Фонотека"),
             Icon::Library,
         ),
+        Nav::Together => (
+            Page::Together,
+            tr(lang, "Together", "Вместе"),
+            Icon::Together,
+        ),
         Nav::Account => (
             Page::CloudLibrary,
             tr(lang, "Account", "Аккаунт"),
@@ -129,7 +136,9 @@ impl App {
         self.page = page;
     }
     pub(super) fn queue_toggle(&mut self) {
-        if self.page == Page::Queue {
+        if self.in_room() {
+            self.jump(Page::Together);
+        } else if self.page == Page::Queue {
             self.jump(self.last_page.clone());
         } else {
             self.last_page = self.page.clone();
@@ -272,7 +281,10 @@ impl App {
                 }
                 self.playbar(ui, plan.player, p);
                 self.message(ui, &plan, p);
-                self.ask_discord(ui, &plan, p);
+                if self.together.calls.is_empty() {
+                    self.ask_discord(ui, &plan, p);
+                }
+                self.call_above(ui, &plan, p);
                 // Two quiet prints next to the name, as on the original desk.
                 let y = plan.queue.center().y;
                 let marks = [
@@ -345,7 +357,12 @@ impl App {
             }
         });
         let q = plan.queue;
-        let count = self.state.queue.len();
+        // Together there is one queue, and it lies on its own page.
+        let count = if self.in_room() {
+            self.together.queue().len()
+        } else {
+            self.state.queue.len()
+        };
         let qstr = if count > 0 {
             format!("{}  {count}", tr(lang, "Queue", "Очередь"))
         } else {
@@ -485,16 +502,19 @@ impl App {
         surface(ui.painter(), r, p, Surface::Card);
         zone(ui, r.shrink(14.), "menu-editor", |ui| {
             label(ui, tr(l, "Edit menu", "Правка меню"), 18., p.text);
-            label(
-                ui,
-                tr(
-                    l,
-                    "Drag the entries into your order.",
-                    "Перетащи пункты в удобном порядке.",
-                ),
-                13.,
-                p.soft,
-            );
+            // In a low window the two buttons matter more than the hint.
+            if r.height() > 150. {
+                label(
+                    ui,
+                    tr(
+                        l,
+                        "Drag the entries into your order.",
+                        "Перетащи пункты в удобном порядке.",
+                    ),
+                    13.,
+                    p.soft,
+                );
+            }
             if button(ui, tr(l, "Done", "Готово"), p, true).clicked() {
                 self.menu_edit = false;
                 self.menu_drag = None;
@@ -658,7 +678,11 @@ impl App {
             return;
         }
         let room = ((list.height() - 24.) / 40.) as usize;
-        let next = self.state.planned(&self.flow, room);
+        let next = if self.in_room() {
+            vec![]
+        } else {
+            self.state.planned(&self.flow, room)
+        };
         if next.is_empty() {
             return;
         }

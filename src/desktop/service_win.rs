@@ -118,6 +118,21 @@ impl Server {
             .map_err(|_| unreachable())?;
         Self::answer(res)
     }
+    pub fn together(
+        &self,
+        session: &str,
+        body: &serde_json::Value,
+        seconds: u64,
+    ) -> Result<ghoulcloud::together::View, String> {
+        let res = client()?
+            .post(self.at("/v1/together")?)
+            .timeout(Duration::from_secs(seconds))
+            .bearer_auth(session)
+            .json(body)
+            .send()
+            .map_err(|_| unreachable())?;
+        Self::answer(res)
+    }
     /// True when SoundCloud confirmed that the permission is gone.
     pub fn leave(&self, session: &str) -> Result<bool, String> {
         #[derive(Deserialize)]

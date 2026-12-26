@@ -4,6 +4,7 @@ enum Page {
     Home,
     Search,
     Library,
+    Together,
     Likes,
     Playlist(usize),
     CloudPlaylist(usize),
@@ -37,6 +38,8 @@ enum Event {
     Invites(Result<ghoulcloud::service::Invites, String>),
     /// The version ready for the next start, and whether nobody asked for the check.
     Update(Result<Option<String>, String>, bool),
+    /// An invitation was accepted in Discord: the code of the session.
+    JoinRoom(String),
 }
 /// The place of SoundCloud's logo among the covers.
 const LOGO: &str = "soundcloud-logo";
@@ -129,6 +132,12 @@ struct App {
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
     update: Option<Result<Option<String>, String>>,
+    party: Party,
+    together: Arc<ghoulcloud::together::View>,
+    /// The name and the choice that the session thread knows.
+    told_party: (Option<String>, bool),
+    pending_join: Option<String>,
+    room_code: String,
     importing: bool,
     covers: HashMap<String, Option<egui::TextureHandle>>,
     cover_inflight: HashSet<String>,
@@ -136,7 +145,7 @@ struct App {
     sender: mpsc::Sender<Event>,
 }
 impl App {
-    fn blank(state: State, path: PathBuf, engine: Engine, discord: Discord) -> Self {
+    fn blank(state: State, path: PathBuf, engine: Engine, discord: Discord, party: Party) -> Self {
         let (sender, events) = mpsc::channel();
         Self {
             told: state.discord.clone(),
@@ -194,6 +203,11 @@ impl App {
             invite_edit: None,
             invites_ended: false,
             discord_here: None,
+            party,
+            together: Arc::default(),
+            told_party: (None, false),
+            pending_join: None,
+            room_code: String::new(),
             importing: false,
             covers: HashMap::new(),
             cover_inflight: HashSet::new(),

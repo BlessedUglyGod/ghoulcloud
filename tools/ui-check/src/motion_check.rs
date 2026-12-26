@@ -322,7 +322,7 @@ fn prints(d: &mut Desk) {
     assert!(fresh[2].0.center().distance(point) < 5.);
     d.capture("04-paw-0000ms");
     d.tick(0.016, vec![pointer(point, false)]);
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.tick(0.01, vec![]);
     assert_eq!(d.marks().len(), 2, "card occludes the existing print");
     d.key(Key::Num2);
@@ -526,8 +526,9 @@ fn routes_and_inputs(d: &mut Desk) {
         (Key::Num1, Page::Home),
         (Key::Num2, Page::Likes),
         (Key::Num3, Page::Library),
-        (Key::Num4, Page::CloudLibrary),
-        (Key::Num5, Page::Settings),
+        (Key::Num4, Page::Together),
+        (Key::Num5, Page::CloudLibrary),
+        (Key::Num6, Page::Settings),
     ] {
         d.key(key);
         assert_eq!(d.app.page, page);
@@ -627,7 +628,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     d.settle();
     d.tap(d.uv(0.43, 0.60));
     assert_eq!(d.marks().len(), 3);
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     let switch = d
         .ctx
@@ -654,7 +655,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     d.raw(0.4, vec![], Some(false), false, true);
     d.tick(0.4, vec![]);
     assert!(!d.shine());
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     let sid = egui::Id::new("reduced-motion");
     for _ in 0..120 {

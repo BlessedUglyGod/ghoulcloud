@@ -391,7 +391,7 @@ impl App {
                     ),
                 ),
                 (
-                    "1–5",
+                    "1–6",
                     tr(l, "Menu entries, top to bottom", "Пункты меню сверху вниз"),
                 ),
             ] {
@@ -553,8 +553,8 @@ impl App {
                 ui,
                 tr(
                     l,
-                    "The first button of the card leads to the GhoulCloud page. The second one is yours. Discord shows them to other people only, not to you.",
-                    "Первая кнопка карточки ведёт на страницу GhoulCloud. Вторая твоя. Discord показывает их только другим людям, себе ты их не увидишь.",
+                    "The first button of the card leads to the GhoulCloud page. The second one is yours. Discord shows them to other people only, not to you. While you listen together the card invites instead.",
+                    "Первая кнопка карточки ведёт на страницу GhoulCloud. Вторая твоя. Discord показывает их только другим людям, себе ты их не увидишь. Пока открыт общий сеанс, вместо кнопок приглашение.",
                 ),
                 14.,
                 p.soft,

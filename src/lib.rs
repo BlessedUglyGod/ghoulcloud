@@ -5,6 +5,7 @@ pub mod oauth;
 pub mod paint;
 pub mod presence;
 pub mod service;
+pub mod together;
 pub mod update;
 
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,8 @@ pub struct State {
     /// The listener's own colors. The three ready glasses stay in `theme`, so older versions still read the file.
     pub paint: paint::Paint,
     pub updates_off: bool,
+    /// May others in GhoulCloud see the listener in the list. None: not asked yet.
+    pub visible: Option<bool>,
     /// Catalog tracks saved here, and the account that saved each. The account is a one-way label.
     pub owners: HashMap<String, String>,
     /// The first sign-in went through, so no invitation is asked for again.
@@ -107,14 +110,16 @@ pub enum Nav {
     Home,
     Favorites,
     Library,
+    Together,
     Account,
     Settings,
 }
 impl Nav {
-    pub const DEFAULT: [Nav; 5] = [
+    pub const DEFAULT: [Nav; 6] = [
         Nav::Home,
         Nav::Favorites,
         Nav::Library,
+        Nav::Together,
         Nav::Account,
         Nav::Settings,
     ];
@@ -146,6 +151,7 @@ impl Default for State {
             discord: presence::Prefs::default(),
             paint: paint::Paint::default(),
             updates_off: false,
+            visible: None,
             owners: HashMap::new(),
             member: false,
             viewer: None,
@@ -682,18 +688,18 @@ mod tests {
     fn menu_order_survives_restart_and_bad_files() {
         let mut s = State::default();
         assert_eq!(s.menu(), Nav::DEFAULT);
-        assert!(s.move_menu(4, 0));
+        assert!(s.move_menu(5, 0));
         assert!(!s.move_menu(0, 9));
         let saved = serde_json::to_string(&s).unwrap();
         let mut back: State = serde_json::from_str(&saved).unwrap();
         assert_eq!(back.menu()[0], Nav::Settings);
-        assert_eq!(back.menu().len(), 5);
-        assert!(back.move_menu(0, 4));
+        assert_eq!(back.menu().len(), 6);
+        assert!(back.move_menu(0, 5));
         assert!(back.nav.is_empty(), "the default order is not stored");
         let odd: State =
             serde_json::from_str(r#"{"nav":["library","podcasts","library",7]}"#).unwrap();
         assert_eq!(odd.menu()[..2], [Nav::Library, Nav::Home]);
-        assert_eq!(odd.menu().len(), 5);
+        assert_eq!(odd.menu().len(), 6);
     }
     #[test]
     fn library_from_042_loads_unchanged() {

@@ -1,10 +1,11 @@
-// A stand-in for SoundCloud, for tests on this PC only. Invented people, invented tracks, no sound.
+// A stand-in for SoundCloud, for tests on this PC only. Invented people, invented tracks, only silence.
 // It keeps the rules that matter: PKCE, one-time codes, one-time refresh tokens, revocation.
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 
 const s256 = (s) => createHash('sha256').update(s).digest('base64url');
 export const SECRET = 'fixture-secret-value';
+const FRAME = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(413)]);
 export function soundcloud(people = { ann: 130, bob: 3 }) {
   const world = { mode: 'ok', codes: new Map(), access: new Map(), refresh: new Map(), revoked: [], log: [], life: 3600 };
   const track = (who, i) => ({
@@ -52,8 +53,20 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
       world.refresh.delete(f.get('refresh_token'));
       return who ? say(200, grant(who)) : say(400, {});
     }
+    // Sound: silent frames of MPEG-1 Layer III, 3 seconds a piece. Media hosts get no token.
+    const piece = /^\/piece\/\d+$/.test(url.pathname);
+    if (piece) return res.writeHead(200).end(Buffer.concat(Array(115).fill(FRAME)));
+    const list = /^\/playlist\/(\w+)\.m3u8$/.exec(url.pathname);
+    if (list) {
+      const count = Math.ceil((60 + Number(/\d*$/.exec(list[1])[0])) / 3);
+      const rows = Array.from({ length: count }, (_, i) => `#EXTINF:3.004,\nhttps://cf-hls-media.sndcdn.com/piece/${i}`);
+      return res.writeHead(200).end(`#EXTM3U\n${rows.join('\n')}\n#EXT-X-ENDLIST\n`);
+    }
     const who = world.access.get(/^OAuth (.+)$/.exec(req.headers.authorization ?? '')?.[1]);
     if (!who) return say(401, {});
+    const sound = /^\/tracks\/soundcloud:tracks:(\w+)\/(streams|hls)$/.exec(decodeURIComponent(url.pathname));
+    if (sound?.[2] === 'streams') return say(200, { hls_mp3_128_url: `https://api.soundcloud.com/tracks/soundcloud:tracks:${sound[1]}/hls` });
+    if (sound) return res.writeHead(302, { location: `https://cf-hls-media.sndcdn.com/playlist/${sound[1]}.m3u8` }).end();
     if (url.pathname === '/disconnect') {
       world.revoked.push(who);
       for (const m of [world.access, world.refresh]) for (const [k, v] of m) if (v === who) m.delete(k);

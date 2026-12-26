@@ -21,6 +21,10 @@ impl App {
     /// The one meaning of a click on a track, wherever it is shown.
     pub(super) fn start(&mut self, rows: &[Track], at: usize) {
         let Some(t) = rows.get(at) else { return };
+        if self.in_room() && !self.is_current(&t.id) {
+            self.share(t, true);
+            return;
+        }
         match &t.source {
             Source::Demo => {}
             _ => {
@@ -75,6 +79,10 @@ impl App {
             }
             return;
         }
+        if self.in_room() {
+            self.jump(Page::Together);
+            return;
+        }
         if !self.state.queue.is_empty() {
             self.next();
             return;
@@ -96,9 +104,19 @@ impl App {
         self.start(&rows, last.unwrap_or(0));
     }
     pub(super) fn has_next(&self) -> bool {
+        if self.in_room() {
+            return !self.together.queue().is_empty();
+        }
         !self.state.planned(&self.flow, 1).is_empty()
     }
+    fn turn(&self) -> Option<u64> {
+        self.together.room.as_ref().map(|r| r.turn)
+    }
     pub(super) fn next(&mut self) {
+        if let Some(turn) = self.turn() {
+            self.party.ask(ghoulcloud::together::Op::Next { turn });
+            return;
+        }
         if let Some(t) = self.state.advance(&mut self.flow) {
             self.send_plan();
             self.load(t);
@@ -111,6 +129,10 @@ impl App {
         self.load(t);
     }
     pub(super) fn previous(&mut self) {
+        if let Some(turn) = self.turn() {
+            self.party.ask(ghoulcloud::together::Op::Back { turn });
+            return;
+        }
         if self.deck.position().as_secs() < 4 {
             while let Some(id) = self.flow.step_back() {
                 if let Some(t) = self.state.playable(&id).cloned() {
@@ -155,6 +177,10 @@ impl App {
         self.send_plan();
     }
     pub(super) fn queue_add(&mut self, t: &Track) {
+        if self.in_room() {
+            self.share(t, false);
+            return;
+        }
         self.state.meet(std::slice::from_ref(t));
         self.state.enqueue(&t.id);
         self.save();
@@ -183,6 +209,8 @@ impl App {
                     self.state.remember(&t.id);
                     moved = true;
                 }
+                // The session says it in its own words.
+                Note::Skipped(..) if self.in_room() => {}
                 Note::Skipped(t, why) => {
                     self.state.skipped(&t.id);
                     self.status = format!(

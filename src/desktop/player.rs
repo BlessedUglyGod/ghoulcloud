@@ -26,6 +26,8 @@ pub(super) struct Deck {
     /// On its way: the track was started, its first sound has not come yet.
     pub loading: bool,
     pub length: Option<Duration>,
+    /// Nothing follows. True: it came to its end. False: it could not be played.
+    pub over: Option<bool>,
     base: Duration,
     since: Option<Instant>,
 }
@@ -47,8 +49,30 @@ pub(super) enum Note {
     Ended,
     Sound(String),
 }
+/// A button meant for the deck, from the window, the keyboard or a headset.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Press {
+    Play,
+    Pause,
+    Next,
+    Back,
+    Seek(Duration),
+}
+/// While several people listen together the buttons go to the session instead.
+type Taker = Arc<Mutex<Option<Box<dyn Fn(Press) + Send>>>>;
+fn taken(t: &Taker, p: Press) -> bool {
+    match t.lock().as_deref() {
+        Ok(Some(to)) => {
+            to(p);
+            true
+        }
+        _ => false,
+    }
+}
 enum Cmd {
     Load(Track),
+    /// From a place in the track, playing or not.
+    LoadAt(Track, Duration, bool),
     Play,
     Pause,
     Seek(Duration),
@@ -64,33 +88,89 @@ enum Cmd {
 }
 pub(super) struct Engine {
     tx: mpsc::Sender<Cmd>,
+    taker: Taker,
     notes: mpsc::Receiver<Note>,
     deck: Arc<Mutex<Deck>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 /// For the media keys: works from any thread and without the window.
 #[derive(Clone)]
-pub(super) struct Remote(mpsc::Sender<Cmd>);
+pub(super) struct Remote(mpsc::Sender<Cmd>, Taker);
 impl Remote {
-    fn send(&self, c: Cmd) {
-        let _ = self.0.send(c);
+    fn send(&self, p: Press, c: Cmd) {
+        if !taken(&self.1, p) {
+            let _ = self.0.send(c);
+        }
     }
     pub(super) fn play(&self) {
-        self.send(Cmd::Play)
+        self.send(Press::Play, Cmd::Play)
+    }
+    pub(super) fn pause(&self) {
+        self.send(Press::Pause, Cmd::Pause)
+    }
+    pub(super) fn next(&self) {
+        self.send(Press::Next, Cmd::Next)
+    }
+    pub(super) fn back(&self) {
+        self.send(Press::Back, Cmd::Back)
+    }
+}
+/// The deck itself, for the session that leads it.
+pub(super) struct Hand {
+    tx: mpsc::Sender<Cmd>,
+    deck: Arc<Mutex<Deck>>,
+    taker: Taker,
+}
+impl Hand {
+    fn send(&self, c: Cmd) {
+        let _ = self.tx.send(c);
+    }
+    pub(super) fn take(&self, to: Option<Box<dyn Fn(Press) + Send>>) {
+        if to.is_some() {
+            self.send(Cmd::Ahead(vec![], vec![], false));
+        }
+        if let Ok(mut t) = self.taker.lock() {
+            *t = to;
+        }
+    }
+    pub(super) fn now(&self) -> ghoulcloud::together::DeckNow {
+        let d = self.deck.lock().map(|d| d.clone()).unwrap_or_default();
+        ghoulcloud::together::DeckNow {
+            loaded: d.track.is_some(),
+            playing: d.playing,
+            loading: d.loading,
+            at: d.position(),
+            over: d.over,
+        }
+    }
+    pub(super) fn load(&self, t: Track, at: Duration, play: bool) {
+        self.send(Cmd::LoadAt(t, at, play))
     }
     pub(super) fn pause(&self) {
         self.send(Cmd::Pause)
     }
-    pub(super) fn next(&self) {
-        self.send(Cmd::Next)
+    pub(super) fn seek(&self, to: Duration) {
+        self.send(Cmd::Seek(to))
     }
-    pub(super) fn back(&self) {
-        self.send(Cmd::Back)
+    pub(super) fn stop(&self) {
+        self.send(Cmd::Stop)
     }
 }
 impl Engine {
     pub(super) fn remote(&self) -> Remote {
-        Remote(self.tx.clone())
+        Remote(self.tx.clone(), self.taker.clone())
+    }
+    pub(super) fn hand(&self) -> Hand {
+        Hand {
+            tx: self.tx.clone(),
+            deck: self.deck.clone(),
+            taker: self.taker.clone(),
+        }
+    }
+    fn press(&self, p: Press, c: Cmd) {
+        if !taken(&self.taker, p) {
+            self.send(c);
+        }
     }
     /// `wake` runs after a note, `told` after every real change of what is audible.
     pub(super) fn new(
@@ -120,6 +200,7 @@ impl Engine {
                     ahead: vec![],
                     behind: vec![],
                     repeat: false,
+                    bad: false,
                     volume,
                     out: None,
                     sink: None,
@@ -132,6 +213,7 @@ impl Engine {
             .ok();
         Self {
             tx,
+            taker: Taker::default(),
             notes,
             deck,
             thread,
@@ -150,19 +232,22 @@ impl Engine {
         self.send(Cmd::Load(t))
     }
     pub(super) fn play(&self) {
-        self.send(Cmd::Play)
+        self.press(Press::Play, Cmd::Play)
     }
     pub(super) fn pause(&self) {
-        self.send(Cmd::Pause)
+        self.press(Press::Pause, Cmd::Pause)
     }
     pub(super) fn seek(&self, to: Duration) {
-        self.send(Cmd::Seek(to))
+        self.press(Press::Seek(to), Cmd::Seek(to))
     }
     pub(super) fn volume(&self, v: f32) {
         self.send(Cmd::Volume(v))
     }
     pub(super) fn ahead(&self, tracks: Vec<Track>, behind: Vec<Track>, repeat: bool) {
-        self.send(Cmd::Ahead(tracks, behind, repeat))
+        // A session decides what comes next, not the own list.
+        if self.taker.lock().is_ok_and(|t| t.is_none()) {
+            self.send(Cmd::Ahead(tracks, behind, repeat))
+        }
     }
     pub(super) fn stop(&self) {
         self.send(Cmd::Stop)
@@ -194,6 +279,8 @@ struct Worker {
     ahead: Vec<Track>,
     behind: Vec<Track>,
     repeat: bool,
+    /// The last thing that happened was a track that does not play.
+    bad: bool,
     volume: f32,
     out: Option<(OutputStream, OutputStreamHandle)>,
     sink: Option<Sink>,
@@ -268,6 +355,23 @@ impl Worker {
                     self.failed(t, e);
                 }
             }
+            Cmd::LoadAt(t, at, true) => {
+                self.bad = false;
+                if let Err(e) = self.begin(t.clone(), at, true) {
+                    self.failed(t, e);
+                }
+            }
+            Cmd::LoadAt(t, at, false) => {
+                // Shown on pause. The sound is fetched when it plays on.
+                self.quiet();
+                self.deck = Deck {
+                    length: t.seconds.map(Duration::from_secs),
+                    track: Some(t),
+                    base: at,
+                    ..Deck::default()
+                };
+                self.tell();
+            }
             Cmd::Play => {
                 if self.deck.playing || self.deck.loading {
                     return;
@@ -275,6 +379,7 @@ impl Worker {
                 if let Some(s) = &self.sink {
                     s.play();
                     self.deck.playing = true;
+                    self.deck.over = None;
                     self.paused_at = None;
                     self.clock();
                     self.tell();
@@ -500,6 +605,7 @@ impl Worker {
             length,
             base: at,
             since: play.then(Instant::now),
+            over: None,
         };
         self.tell();
         Ok(())
@@ -517,6 +623,7 @@ impl Worker {
             }
             Bad::File(e) => {
                 self.note(Note::Skipped(t, e));
+                self.bad = true;
                 self.go_on();
             }
         }
@@ -539,6 +646,7 @@ impl Worker {
                 }
             }
         }
+        self.bad = false;
         self.go_on();
     }
     fn go_on(&mut self) {
@@ -564,6 +672,7 @@ impl Worker {
         self.deck.loading = false;
         self.deck.base = Duration::ZERO;
         self.deck.since = None;
+        self.deck.over = Some(!self.bad);
         self.tell();
         self.note(Note::Ended);
     }

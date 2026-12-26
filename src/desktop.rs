@@ -33,6 +33,8 @@ mod discord;
 mod glass;
 #[path = "desktop/icons.rs"]
 mod icons;
+#[path = "desktop/invite_link.rs"]
+mod invite_link;
 #[path = "desktop/invites.rs"]
 mod invites;
 #[path = "desktop/live.rs"]
@@ -45,6 +47,8 @@ mod media;
 mod motion;
 #[path = "desktop/pages.rs"]
 mod pages;
+#[path = "desktop/party.rs"]
+mod party;
 #[path = "desktop/player.rs"]
 mod player;
 #[path = "desktop/settings.rs"]
@@ -57,6 +61,8 @@ mod single_instance;
 mod tape;
 #[path = "desktop/theme.rs"]
 mod theme;
+#[path = "desktop/together_page.rs"]
+mod together_page;
 #[path = "desktop/track_rows.rs"]
 mod track_rows;
 #[path = "desktop/transport.rs"]
@@ -66,6 +72,7 @@ mod updater;
 use discord::{Discord, Link};
 use glass::*;
 use icons::*;
+use party::{Me, Party};
 pub use player::{self_test, stream_test};
 use player::{Deck, Engine, Note};
 use theme::*;
@@ -135,10 +142,20 @@ impl App {
         };
         fonts(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
+        let (joins, joined) = mpsc::channel::<String>();
         let discord = Discord::new(
             state.discord.clone(),
             state.lang == Language::Russian,
             move || ctx.request_repaint(),
+            {
+                let (tx, ctx) = (joins.clone(), cc.egui_ctx.clone());
+                move |code| {
+                    let _ = tx.send(code);
+                    // The person pressed Join in Discord and expects the app in front of them.
+                    single_instance::show_running(TITLE);
+                    ctx.request_repaint();
+                }
+            },
         );
         let teller = discord.teller();
         let ctx = cc.egui_ctx.clone();
@@ -158,7 +175,18 @@ impl App {
         if let Some(k) = window(cc).and_then(|w| media::Keys::new(w, engine.remote()).ok()) {
             let _ = keys.set(k);
         }
-        let mut app = Self::blank(state, path, engine, discord);
+        let ctx = cc.egui_ctx.clone();
+        let party = Party::new(engine.hand(), discord.teller(), move || {
+            ctx.request_repaint()
+        });
+        let mut app = Self::blank(state, path, engine, discord, party);
+        let tx = app.sender.clone();
+        thread::spawn(move || {
+            for code in joined {
+                let _ = tx.send(Event::JoinRoom(code));
+            }
+        });
+        invite_link::register(app.state.discord.enabled);
         app.status = status;
         app.watch_updates(cc.egui_ctx.clone());
         if app.server.is_some() {

@@ -20,6 +20,7 @@ pub(super) enum Icon {
     Home,
     Library,
     User,
+    Together,
     Gear,
     List,
     Grip,
@@ -138,6 +139,21 @@ pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
                     .collect(),
                 pen,
             ));
+        }
+        Icon::Together => {
+            // Two people, shoulder to shoulder.
+            for (x, r) in [(-3.6, 3.2), (4.4, 2.6)] {
+                a.circle_stroke(p(x, -3.2), r * k, pen);
+            }
+            let arc = |x: f32, w: f32, from: f32| {
+                let v = (0..=10).map(|i| {
+                    let t = PI + PI * (from + (1. - from) * i as f32 / 10.);
+                    p(x + w * t.cos(), 7.4 + 5.2 * t.sin())
+                });
+                a.add(Shape::line(v.collect(), pen));
+            };
+            arc(-3.6, 5.4, 0.);
+            arc(4.4, 4.4, 0.45);
         }
         Icon::Gear => {
             a.circle_stroke(m, 5. * k, pen);

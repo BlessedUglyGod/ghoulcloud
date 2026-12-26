@@ -26,7 +26,7 @@ export function serve(options) {
       let size = 0;
       for await (const c of req) {
         size += c.length;
-        if (size > 8192) return void res.writeHead(413).end();
+        if (size > 131_072) return void res.writeHead(413).end();
         chunks.push(c);
       }
       const has = !['GET', 'HEAD'].includes(req.method);

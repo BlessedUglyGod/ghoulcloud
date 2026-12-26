@@ -1,4 +1,4 @@
-# GhoulCloud 0.8.1 · Project map
+# GhoulCloud 0.9.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -16,6 +16,8 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/desktop/player.rs` | The audio thread. Moves on without the window. Self-test |
 | `src/desktop/media.rs` | Media keys, headset buttons, the Windows media panel. Presses go to the audio thread, not to the window |
 | `src/update.rs`, `src/desktop/updater.rs` | Updates: judging the note (pure, tested); fetching, signature, swapping the file |
+| `src/together.rs` | Listening together: what goes over the wire, how the deck keeps in step (pure, tested) |
+| `src/desktop/party.rs`, `together_page.rs`, `invite_link.rs` | The session thread; its page; the entry that lets Discord start the app |
 | `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |
 | `src/desktop/invites.rs` | The owner's invitations page |
 | `src/desktop/tape.rs` | One decoder for files: all formats, seek, length |
@@ -29,6 +31,7 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/desktop/glass.rs`, `icons.rs`, `motion.rs`, `theme.rs` | Glass, drawn icons, press, glow, paw prints, colors, Russian for worker messages |
 | `src/lib.rs` | Saved state, menu order, playlists |
 | `server/core.mjs` | The sign-in server: all rules, no platform code |
+| `server/together.mjs` | Common queue, clock, list of people |
 | `server/worker.mjs`, `wrangler.jsonc`, `Deploy.ps1`, `Invite.ps1` | Cloudflare wrapper, publishing, invitations |
 | `server/node.mjs`, `admin.mjs` | The same server on any PC, used by the tests |
 | `server/soundcloud.fake.mjs`, `server.test.mjs` | Stand-in for SoundCloud, server tests |
@@ -39,6 +42,7 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 - The audio thread owns playback. The window sends commands and the plan ahead, then follows notes. Never decide the next track in the window alone: Windows does not draw a minimized window.
 - Every change of the library goes through `App::save`. It also renews the cached lists.
 - Account likes live in memory only. They must not reach `library.json`.
+- While people listen together the server owns the queue and the clock. Buttons of the deck go through `Taker` in `player.rs`, never straight to the sound.
 - Redraws are requested, never constant. Check the idle test in `motion_check.rs` after touching motion.
 - User data: `%LOCALAPPDATA%\GhoulCloud`. Files `sc-app.dpapi` and `sc-account.dpapi` belong to one Windows user and are never packaged.
 - `service.json` (see `service.example.json`) next to the program holds the public server address. No secret may ever be added to it.

@@ -300,7 +300,7 @@ fn favorites(d: &mut Desk) {
 }
 fn menu(d: &mut Desk) {
     let l = d.app.state.lang;
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     d.tap(d.text_bounds(tr(l, "Edit menu", "Изменить меню")).center());
     d.settle();
@@ -404,7 +404,7 @@ fn account(d: &mut Desk) {
         d.settle();
     };
     // Without a server and a key the app says so and offers no button that cannot work.
-    d.key(Key::Num4);
+    d.key(Key::Num5);
     d.settle();
     assert!(d
         .texts(tr(l, "Sign in with SoundCloud", "Войти в SoundCloud"))
@@ -487,7 +487,7 @@ fn account(d: &mut Desk) {
             true,
         ))
         .unwrap();
-    d.key(Key::Num4);
+    d.key(Key::Num5);
     d.settle();
     button(d, "Try again", "Повторить");
     assert_eq!(last(d), "refresh");
@@ -515,7 +515,7 @@ fn account(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.views["likes-all"].rows.len(), 2);
     // Signing out and switching ask first.
-    d.key(Key::Num4);
+    d.key(Key::Num5);
     d.settle();
     button(d, "Sign out", "Выйти");
     assert_ne!(last(d), "sign out");
@@ -531,7 +531,7 @@ fn colors(d: &mut Desk) {
         d.tap(row_of(d, tr(l, en, ru)).center());
         d.settle();
     };
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     let delay = |d: &Desk| d.wake();
     press(d, "My own", "Свой цвет");
@@ -580,7 +580,7 @@ fn discord_question(d: &mut Desk) {
 fn own_discord_button(d: &mut Desk) {
     d.app.state.discord.enabled = true;
     d.app.state.discord.asked = true;
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     let put = |d: &mut Desk, id: &'static str, text: &str| {
         d.ctx.memory_mut(|m| m.request_focus(egui::Id::new(id)));
@@ -628,7 +628,7 @@ fn press(d: &mut Desk, en: &'static str, ru: &'static str) {
 }
 fn updates(d: &mut Desk) {
     d.app.state.discord.asked = true;
-    d.key(Key::Num5);
+    d.key(Key::Num6);
     d.settle();
     press(d, "Check now", "Проверить");
     assert_eq!(last(d), "check update");
@@ -643,11 +643,91 @@ fn updates(d: &mut Desk) {
     press(d, "Restart now", "Перезапустить сейчас");
     assert_eq!(last(d), "restart");
 }
+fn together(d: &mut Desk) {
+    use ghoulcloud::together::{Op, View};
+    let l = d.app.state.lang;
+    d.app.state.discord.asked = true;
+    files(d);
+    d.key(Key::Num4);
+    d.settle();
+    assert_eq!(d.app.page, Page::Together);
+    assert!(
+        d.texts(tr(l, "Start a session", "Начать сеанс")).is_empty(),
+        "sign in first"
+    );
+    sign_in(&mut d.app);
+    d.settle();
+    let asked = |d: &Desk| d.app.party.asked.borrow().last().cloned();
+    press(d, "Show me", "Показывать");
+    assert_eq!(d.app.state.visible, Some(true));
+    press(d, "Start a session", "Начать сеанс");
+    assert_eq!(asked(d), Some(Op::Open));
+    // Somebody calls while another page is open.
+    let call = r#"{"now":1,"id":"me","people":[],"calls":[{"id":"b","name":"friend","code":"ABCDEFGH"}],"room":null}"#;
+    let call: View = serde_json::from_str(call).unwrap();
+    *d.app.party.view.borrow_mut() = Arc::new(call);
+    d.app.page = Page::Library;
+    d.settle();
+    d.settle();
+    let at = d.text_bounds(tr(l, "Join", "Подключиться")).center();
+    d.tap(at);
+    d.settle();
+    assert_eq!(
+        asked(d),
+        Some(Op::Join {
+            code: "ABCDEFGH".into()
+        })
+    );
+    assert_eq!(d.app.page, Page::Together);
+    // In the session: the buttons and the rows speak to everybody, the own queue stays as it was.
+    *d.app.party.view.borrow_mut() = Arc::new(sample_room());
+    d.settle();
+    press(d, "Call", "Позвать");
+    assert_eq!(asked(d), Some(Op::Call { id: "c".into() }));
+    d.app.next();
+    assert_eq!(asked(d), Some(Op::Next { turn: 2 }));
+    d.app.previous();
+    assert_eq!(asked(d), Some(Op::Back { turn: 2 }));
+    let before = log(d).len();
+    let rows = [cloud(4), cloud(5)];
+    d.app.start(&rows, 1);
+    assert!(matches!(asked(d), Some(Op::Add { play: true, ref items }) if items.len() == 1));
+    d.app.queue_add(&rows[0]);
+    assert!(matches!(asked(d), Some(Op::Add { play: false, .. })));
+    d.app.share_list("List", &rows);
+    assert!(
+        matches!(asked(d), Some(Op::Add { ref items, .. }) if matches!(&items[0], ghoulcloud::together::Add::List { tracks, .. } if tracks.len() == 2))
+    );
+    let many = d.app.party.asked.borrow().len();
+    let own = d.app.state.tracks.clone();
+    d.app.start(&own, 0);
+    assert_eq!(d.app.party.asked.borrow().len(), many, "files stay here");
+    assert_eq!(log(d).len(), before, "the deck is led by the session");
+    assert!(d.app.state.queue.is_empty());
+    d.tick(7., vec![]);
+    d.settle();
+    // The playlist is one row. Its name plays it, the page can be left.
+    press(d, "Late bus", "Late bus");
+    assert_eq!(asked(d), Some(Op::Jump { key: 2 }));
+    for _ in 0..12 {
+        d.tick(
+            0.1,
+            vec![Input::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., 200.),
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    d.settle();
+    press(d, "Leave", "Выйти");
+    assert_eq!(asked(d), Some(Op::Leave));
+}
 fn invitations(d: &mut Desk) {
     let l = d.app.state.lang;
     d.app.server = Some(api::Server);
     sign_in(&mut d.app);
-    d.key(Key::Num4);
+    d.key(Key::Num5);
     d.settle();
     let word = tr(l, "Invitations", "Приглашения");
     assert!(d.texts(word).is_empty(), "friends do not see the page");
@@ -738,6 +818,7 @@ fn layout() {
                 Page::Likes,
                 Page::CloudLibrary,
                 Page::Invites,
+                Page::Together,
                 Page::Settings,
                 Page::Playlist(0),
                 Page::CloudPlaylist(0),
@@ -773,8 +854,9 @@ pub(super) fn run() {
             discord_question(&mut new());
             own_discord_button(&mut new());
             updates(&mut new());
+            together(&mut new());
             invitations(&mut new());
-            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, own Discord button, updates, invitations for the owner only", size.0, size.1);
+            println!("PASS use {}x{} {lang:?}: title and cover play, pause on the current one, next, back, seek on release, volume, mute, skip note, missing file, queue, likes merged without doubles, paging, catalog track plays here, official link on request, sign-out, menu drag + keys + reset, search while typing, invitation, refusal, lost connection, expired sign-in, two accounts apart, confirm sign-out, own colors and flow, one Discord question, own Discord button, updates, listening together, invitations for the owner only", size.0, size.1);
         }
     }
 }

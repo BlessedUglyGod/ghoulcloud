@@ -46,6 +46,11 @@ pub fn render_preview(
             d.app.invites = Some(sample_invites());
             Page::Invites
         }
+        "together" => {
+            d.app.state.visible = Some(true);
+            *d.app.party.view.borrow_mut() = Arc::new(sample_room());
+            Page::Together
+        }
         "queue" => Page::Queue,
         "playlist" => Page::Playlist(0),
         "menu" => {
@@ -105,6 +110,18 @@ fn sample_invites() -> ghoulcloud::service::Invites {
             {"id": "two", "label": "Пример команды", "left": 3, "until": 2_500_000_000u64, "joined": 2, "code": "sampleCode_00002"},
             {"id": "three", "label": "", "left": 1, "until": 90_000_000u64, "joined": 0, "code": "sampleCode_00003"},
             {"id": "four", "label": "", "left": 0, "until": 900_000_000u64, "joined": 1, "owner": true, "code": null}]
+    }))
+    .unwrap()
+}
+fn sample_room() -> ghoulcloud::together::View {
+    let song = |i: usize| serde_json::to_value(ghoulcloud::together::Song::of(&cloud(i))).unwrap();
+    serde_json::from_value(serde_json::json!({
+        "now": 90_000, "id": "me", "calls": [],
+        "people": [{"id": "c", "name": "sample friend"}, {"id": "d", "name": "Пример друга", "busy": true}],
+        "room": {"code": "ABCDEFGH", "rev": 3, "turn": 2, "jump": 0,
+            "members": [{"id": "me", "name": "sample listener"}, {"id": "b", "name": "second listener"}],
+            "now": {"track": song(0), "playing": true, "at": 0, "since": 1000},
+            "queue": [{"key": 1, "track": song(1)}, {"key": 2, "title": "Late bus", "left": 12, "cover": null}, {"key": 3, "track": song(3)}]}
     }))
     .unwrap()
 }

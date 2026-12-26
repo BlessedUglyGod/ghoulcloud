@@ -183,6 +183,7 @@ impl App {
                 }
                 self.update = Some(result);
             }
+            Event::JoinRoom(code) => self.pending_join = Some(code),
             Event::Invites(result) => {
                 self.busy.invites = false;
                 match result {
@@ -276,6 +277,7 @@ impl eframe::App for App {
             self.take_in(ctx, event);
         }
         self.follow_deck();
+        self.follow_party(ctx);
         let (now, seen) = ctx.input(|i| (i.time, i.viewport().minimized != Some(true)));
 
         // The catalog answers while you type, half a second after the last letter.

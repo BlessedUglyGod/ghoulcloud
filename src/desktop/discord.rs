@@ -1,5 +1,6 @@
 //! Discord Rich Presence over Discord's own local pipe. A separate thread: it hears about the deck
 //! from the audio thread, not from the window. No token, no account access, no Discord setting changed.
+pub(super) use ghoulcloud::presence::Room;
 use ghoulcloud::presence::{self as rp, Pace, Playing, Prefs};
 use serde_json::Value;
 use std::{
@@ -37,6 +38,7 @@ pub(super) enum Link {
 enum Msg {
     Now(Option<Playing>),
     Prefs(Prefs, bool),
+    Room(Option<Room>),
     Quit,
 }
 /// Handed to the audio thread.
@@ -46,6 +48,9 @@ impl Teller {
     pub(super) fn tell(&self, now: Option<Playing>) {
         let _ = self.0.send(Msg::Now(now));
     }
+    pub(super) fn room(&self, room: Option<Room>) {
+        let _ = self.0.send(Msg::Room(room));
+    }
 }
 pub(super) struct Discord {
     tx: mpsc::Sender<Msg>,
@@ -53,7 +58,13 @@ pub(super) struct Discord {
     thread: Option<thread::JoinHandle<()>>,
 }
 impl Discord {
-    pub(super) fn new(prefs: Prefs, russian: bool, wake: impl Fn() + Send + 'static) -> Self {
+    /// `joined` gets the code when an invitation was accepted in Discord.
+    pub(super) fn new(
+        prefs: Prefs,
+        russian: bool,
+        wake: impl Fn() + Send + 'static,
+        joined: impl Fn(String) + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
         let link = Arc::new(Mutex::new(Link::Off));
         let shared = link.clone();
@@ -66,6 +77,8 @@ impl Discord {
                     prefs,
                     russian,
                     now: None,
+                    room: None,
+                    joined: Box::new(joined),
                     pipe: None,
                     shown: None,
                     pace: Pace::default(),
@@ -101,6 +114,8 @@ impl Drop for Discord {
 struct Pipe {
     file: File,
     nonce: u64,
+    /// Codes of accepted invitations, not handed over yet.
+    joins: Vec<String>,
 }
 enum Trouble {
     Gone,
@@ -134,8 +149,14 @@ impl Pipe {
             else {
                 continue;
             };
-            let mut p = Self { file, nonce: 0 };
+            let mut p = Self {
+                file,
+                nonce: 0,
+                joins: vec![],
+            };
             p.send(rp::HANDSHAKE, &rp::handshake(app_id))?;
+            p.answer()?;
+            p.send(rp::FRAME, &rp::subscribe())?;
             p.answer()?;
             return Ok(p);
         }
@@ -184,10 +205,15 @@ impl Pipe {
         }
         Ok(())
     }
-    /// One real answer. Pings in between are answered.
+    /// One real answer. Whatever comes in between is dealt with.
     fn answer(&mut self) -> Result<(), Trouble> {
+        while !self.hear()? {}
+        Ok(())
+    }
+    /// Reads one message. True when it is an answer to a question.
+    fn hear(&mut self) -> Result<bool, Trouble> {
         let end = Instant::now() + Duration::from_secs(4);
-        loop {
+        {
             let mut head = [0u8; 8];
             self.exact(&mut head, end)?;
             let (op, len) = rp::header(head).ok_or(Trouble::Gone)?;
@@ -197,7 +223,11 @@ impl Pipe {
                 self.file
                     .write_all(&rp::frame(rp::PONG, &body))
                     .map_err(|_| Trouble::Gone)?;
-                continue;
+                return Ok(false);
+            }
+            if let Some(code) = rp::joining(op, &body) {
+                self.joins.extend(code);
+                return Ok(false);
             }
             if let Some(why) = rp::refusal(op, &body) {
                 return Err(Trouble::Refused(why));
@@ -205,7 +235,7 @@ impl Pipe {
             return if op == rp::CLOSE {
                 Err(Trouble::Gone)
             } else {
-                Ok(())
+                Ok(true)
             };
         }
     }
@@ -218,7 +248,7 @@ impl Pipe {
     /// Read whatever Discord said on its own, notice when it is gone.
     fn listen(&mut self) -> Result<(), Trouble> {
         while self.waiting()? > 0 {
-            self.answer()?;
+            self.hear()?;
         }
         Ok(())
     }
@@ -230,6 +260,8 @@ struct Service {
     prefs: Prefs,
     russian: bool,
     now: Option<Playing>,
+    room: Option<Room>,
+    joined: Box<dyn Fn(String) + Send>,
     pipe: Option<Pipe>,
     /// The card Discord has accepted.
     shown: Option<Value>,
@@ -245,15 +277,24 @@ impl Service {
         if !self.prefs.enabled || self.refused.is_some() {
             return None;
         }
-        self.now
-            .as_ref()
-            .map(|n| rp::activity(n, &self.prefs, self.russian))
+        let now = self.now.as_ref();
+        match &self.room {
+            Some(r) => Some(rp::room_activity(now, r, &self.prefs, self.russian)),
+            None => now.map(|n| rp::activity(n, &self.prefs, self.russian)),
+        }
     }
     fn run(mut self) {
         loop {
+            if let Some(p) = &mut self.pipe {
+                for code in std::mem::take(&mut p.joins) {
+                    (self.joined)(code);
+                }
+            }
             let want = self.wanted();
             let mut wait = None;
-            if want != self.shown {
+            // Connected even without music: an invitation may be accepted at any time.
+            let connect = self.pipe.is_none() && self.prefs.enabled && self.refused.is_none();
+            if want != self.shown || connect && !rp::APP_ID.is_empty() {
                 let now = Instant::now();
                 let hold = self.pace.wait(now).max(
                     self.retry
@@ -265,8 +306,8 @@ impl Service {
                 }
                 wait = Some(hold);
             } else if self.pipe.is_some() {
-                // A quiet look every 15 seconds tells whether Discord was closed or restarted.
-                wait = Some(Duration::from_secs(15));
+                // A cheap look: was an invitation accepted, was Discord closed?
+                wait = Some(Duration::from_secs(1));
             }
             self.report();
             let msg = match wait {
@@ -283,6 +324,7 @@ impl Service {
             match msg {
                 Some(Msg::Quit) => break,
                 Some(Msg::Now(n)) => self.now = n,
+                Some(Msg::Room(r)) => self.room = r,
                 Some(Msg::Prefs(p, russian)) => {
                     if p != self.prefs {
                         self.refused = None;
@@ -330,13 +372,17 @@ impl Service {
             }
         }
         let Some(p) = &mut self.pipe else { return };
+        if want == self.shown {
+            self.failures = 0;
+            self.retry = None;
+            return;
+        }
         self.pace.sent(Instant::now());
         match p.show(want.as_ref()) {
             Ok(()) => {
                 self.failures = 0;
                 self.retry = None;
-                if want.is_none() {
-                    // Nothing to show: no open pipe and no timer until music plays again.
+                if !self.prefs.enabled {
                     self.pipe = None;
                 }
                 self.shown = want;

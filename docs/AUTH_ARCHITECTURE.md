@@ -23,11 +23,14 @@ SoundCloud treats every client as confidential: a token needs the client secret 
 | A stranger finds the server | No invitation, no session. The permission is given back at once |
 | A friend tries the owner's calls | The server checks the role on every call. The role is set only with the owner's key |
 | Someone takes over the owner's PC profile | They can manage invitations until the owner signs out. They get no tokens of other people |
+| A stranger guesses a session code | 8 letters, sign-in required, limited tries. Codes die with the session |
 | Floods | Limits per address and session, in memory only |
 | Two people on one PC | Catalog tracks a person saved are shown only to that account and removed at sign-out |
 
 ## What is kept
 Server: sealed tokens, a keyed account label, dates, invitation counters and which invitation a person used. No names, likes or addresses. Unused sessions are revoked after 180 days, at the next sign-in of anyone. A label stays after sign-out so that no new invitation is needed. Removing the invitation removes it.
+
+Listening together: while a session is open its queue and the profile names of its members, sealed, for 12 hours at most. The list of people who agreed to be seen lives in memory.
 
 PC: the session encrypted by Windows, and title and link of catalog tracks the person saved. Likes and playlists live in memory.
 

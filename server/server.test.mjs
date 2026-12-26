@@ -261,6 +261,111 @@ test('codes from before the list are put back by whoever knows them', async (t) 
   assert.equal((await put('some-other-code')).status, 400);
   assert.equal((await put(code)).invites[0].code, code);
 });
+const song = (i, extra) => ({ urn: `soundcloud:tracks:${i}`, title: `Song ${i}`, artist: 'Fixture', seconds: 60, link: `https://soundcloud.com/fixture/${i}`, cover: null, ...extra });
+async function pair(t, extra) {
+  const s = await stage(t, extra);
+  const code = await s.invite(3);
+  const [a, b] = [(await s.signIn('ann', code)).session, (await s.signIn('bob', code)).session];
+  const say = (who) => (op, more) => s.call('POST', '/v1/together', { op, ...more }, who);
+  return { s, code, a: say(a), b: say(b), bob: b };
+}
+test('together: one queue, one clock, both change it', async (t) => {
+  const { s, a, b } = await pair(t);
+  assert.equal((await s.call('POST', '/v1/together', { op: 'open' })).status, 401);
+  assert.equal((await a('add', { items: [{ track: song(1) }] })).error, 'no_session');
+  const { room } = await a('open', { name: 'ann' });
+  assert.match(room.code, /^[A-Z2-9]{8}$/);
+  assert.equal((await b('join', { code: 'WRONG234', name: 'bob' })).error, 'no_session');
+  const spaced = `${room.code.slice(0, 4).toLowerCase()}-${room.code.slice(4)} `;
+  assert.deepEqual((await b('join', { code: spaced, name: 'bob' })).room.members.map((m) => m.name), ['ann', 'bob']);
+  let r = (await b('add', { items: [{ track: song(1) }, { title: 'List', tracks: [song(2), song(3), song(4)] }, { track: song(5) }] })).room;
+  assert.deepEqual([r.now.track.title, r.now.playing, r.queue.length], ['Song 1', true, 2], 'the first one starts by itself');
+  assert.deepEqual([r.queue[0].title, r.queue[0].left, r.queue[0].tracks], ['List', 3, undefined], 'a playlist is one block');
+  assert.ok(r.now.since > (await a('hello')).now, 'a moment to load');
+  // The other one moves, both press next at the same time: it counts once.
+  r = (await a('move', { key: r.queue[1].key, to: 0 })).room;
+  assert.equal(r.queue[0].track.title, 'Song 5');
+  const turn = r.turn;
+  await Promise.all([a('next', { turn }), b('next', { turn })]);
+  r = (await a('hello')).room;
+  assert.deepEqual([r.now.track.title, r.queue.length], ['Song 5', 1]);
+  // Into the block and through it.
+  r = (await b('next', { turn: r.turn })).room;
+  assert.deepEqual([r.now.track.title, r.queue[0].left], ['Song 2', 2]);
+  r = (await a('back', { turn: r.turn })).room;
+  assert.deepEqual([r.now.track.title, r.queue[0].track.title], ['Song 5', 'Song 2']);
+  r = (await a('jump', { key: r.queue[1].key })).room;
+  assert.deepEqual([r.now.track.title, r.queue[0].title, r.queue[0].left], ['Song 3', 'List', 1]);
+  r = (await a('remove', { key: r.queue[0].key })).room;
+  assert.deepEqual(r.queue.map((i) => i.track?.title), ['Song 2'], 'the block goes as a whole');
+  // Pause keeps the place, play goes on from it.
+  s.later(11_200);
+  r = (await b('playing', { on: false })).room;
+  assert.deepEqual([r.now.playing, r.now.at], [false, 10_000]);
+  s.later(5000);
+  r = (await a('playing', { on: true })).room;
+  assert.equal(r.now.at, 10_000);
+  r = (await a('seek', { turn: r.turn, ms: 42_000 })).room;
+  assert.equal(r.now.at, 42_000);
+  assert.equal((await b('back', { turn: r.turn })).room.now.at, 0, 'late in a track back means its start');
+  // One who cannot play waits, a track nobody can play is skipped.
+  assert.equal((await a('failed', { turn: r.turn })).room.now.track.title, 'Song 3');
+  assert.equal((await b('failed', { turn: r.turn })).room.now.track.title, 'Song 2');
+});
+test('together: finding each other, waiting, leaving', async (t) => {
+  const { s, a, b, code, bob } = await pair(t, { hold: 300 });
+  await b('hello', { name: 'bob', visible: false });
+  assert.deepEqual((await a('hello', { name: 'ann', visible: true })).people, [], 'who did not agree is not shown');
+  const quick = Date.now();
+  const waits = a('wait', { rev: 0 });
+  await new Promise((ok) => setTimeout(ok, 60));
+  assert.deepEqual((await b('hello', { visible: true })).people.map((p) => p.name), ['ann']);
+  const seen = (await waits).people;
+  assert.ok(Date.now() - quick < 280, 'answered at once');
+  assert.equal(seen[0].name, 'bob');
+  assert.ok(!JSON.stringify(seen).includes('soundcloud'));
+  const ring = b('wait', { rev: 0 });
+  await new Promise((ok) => setTimeout(ok, 60));
+  const mine = (await a('call', { id: seen[0].id })).room;
+  const calls = (await ring).calls;
+  assert.deepEqual([calls[0].name, calls[0].code], ['ann', mine.code]);
+  const joined = await b('join', { code: calls[0].code });
+  assert.deepEqual([joined.calls.length, joined.room.members.length], [0, 2]);
+  // Nothing new: the answer comes after the hold and leaves the known queue out.
+  const quiet = await b('wait', { rev: joined.room.rev, code: mine.code });
+  assert.equal(quiet.room.queue, undefined);
+  // The queue is sealed on disk and survives a restart of the server.
+  await a('add', { items: [{ track: song(7) }] });
+  for (const x of ['Song 7', mine.code, '"ann"', '"bob"']) assert.ok(!s.file().includes(x), x);
+  await s.restart();
+  const back = await a('hello', { name: 'ann' });
+  assert.deepEqual([back.room.now.track.title, back.room.members.length], ['Song 7', 2]);
+  // Whoever goes silent is gone, the last one closes the session.
+  s.later(80_000);
+  assert.deepEqual((await a('hello')).room.members.map((m) => m.name), ['ann']);
+  await a('leave');
+  assert.ok(!s.file().includes('room:'));
+  assert.equal((await b('join', { code: mine.code })).error, 'no_session');
+  // Taken out by the owner: out of the session as well.
+  const again = (await b('open', { name: 'bob' })).room.code;
+  const id = (await s.call('GET', '/v1/admin', undefined, ADMIN)).invites.find((i) => i.code === code).id;
+  await s.call('DELETE', `/v1/admin/invites?id=${id}`, undefined, ADMIN);
+  assert.equal((await s.call('POST', '/v1/together', { op: 'hello' }, bob)).status, 401);
+  assert.ok(!s.file().includes('room:'), again);
+});
+test('together: bad input and limits', async (t) => {
+  const { a } = await pair(t);
+  await a('open', { name: '  a\n b  ' });
+  for (const items of [undefined, [], [{}], [{ track: song(1, { urn: 'x' }) }], [{ track: song(1, { link: 'https://evil.example/' }) }], [{ title: 'x', tracks: [] }]]) {
+    assert.equal((await a('add', { items })).status, 400);
+  }
+  for (const op of ['nonsense', 'constructor', '__proto__']) assert.equal((await a(op)).status, 400);
+  const r = (await a('add', { items: [{ track: song(1, { cover: 'https://evil.example/a.jpg', title: 'x'.repeat(999) }) }] })).room;
+  assert.deepEqual([r.now.track.cover, r.now.track.title.length, r.members[0].name], [null, 200, 'a b']);
+  const list = (n) => ({ title: 'l', tracks: Array.from({ length: n }, (_, i) => song(i)) });
+  assert.equal((await a('add', { items: [list(200), list(190)] })).status, 200);
+  assert.equal((await a('add', { items: [list(20)] })).error, 'queue_full');
+});
 test('unused sessions are revoked after 180 days', async (t) => {
   const s = await stage(t);
   const code = await s.invite(2);

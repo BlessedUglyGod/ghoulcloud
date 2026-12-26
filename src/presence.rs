@@ -84,6 +84,67 @@ fn line(s: &str) -> Option<String> {
     Some(out)
 }
 
+/// An open session: the card then carries an invitation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Room {
+    pub code: String,
+    pub members: usize,
+}
+/// Places in a session, as the server has it.
+const PLACES: usize = 8;
+/// Discord refuses invitations and buttons on one card. While a session is open the invitation
+/// goes first, and the two links move to the lines and the cover.
+pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian: bool) -> Value {
+    let mut a = match now {
+        Some(n) => activity(n, prefs, russian),
+        None => json!({
+            "type": 2,
+            "instance": false,
+            "assets": { "large_image": "ghoulcloud", "large_text": "GhoulCloud" },
+        }),
+    };
+    if a.get("details").is_none() {
+        let word = if russian {
+            "Слушаем вместе"
+        } else {
+            "Listening together"
+        };
+        a["details"] = json!(word);
+    }
+    if let Some(all) = a.as_object_mut() {
+        all.remove("buttons");
+    }
+    a["details_url"] = json!(PAGE);
+    a["assets"]["large_url"] = json!(PAGE);
+    if let (Some(url), true) = (prefs.link(), a.get("state").is_some()) {
+        a["state_url"] = json!(url);
+    }
+    // The label of the group must not give the code away.
+    use sha2::Digest;
+    let id: String = sha2::Sha256::digest(&room.code)[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    a["party"] = json!({ "id": id, "size": [room.members.clamp(1, PLACES), PLACES] });
+    a["secrets"] = json!({ "join": room.code });
+    a
+}
+pub fn subscribe() -> Value {
+    json!({ "cmd": "SUBSCRIBE", "evt": "ACTIVITY_JOIN", "args": {}, "nonce": "ghoulcloud-join" })
+}
+/// Somebody accepted an invitation in Discord. The inner value is the code, when it looks like one.
+pub fn joining(op: u32, body: &[u8]) -> Option<Option<String>> {
+    if op != FRAME {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(body).ok()?;
+    (v["evt"] == "ACTIVITY_JOIN" && v["cmd"] == "DISPATCH").then(|| {
+        v["data"]["secret"]
+            .as_str()
+            .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .map(str::to_owned)
+    })
+}
 pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
     let mut a = json!({
         "type": 2, // Listening
@@ -207,6 +268,44 @@ mod tests {
         assert_eq!(a["timestamps"]["end"], 1_090_000);
         assert_eq!(a["buttons"].as_array().unwrap().len(), 1);
         assert_eq!(a["buttons"][0]["url"], PAGE);
+    }
+    #[test]
+    fn a_session_invites_instead_of_buttons() {
+        let room = Room {
+            code: "ABCDEFGH".into(),
+            members: 2,
+        };
+        let mut p = Prefs {
+            link: "https://a.example/x".into(),
+            ..Prefs::default()
+        };
+        let a = room_activity(Some(&song()), &room, &p, true);
+        assert!(a.get("buttons").is_none(), "Discord refuses both");
+        assert_eq!(a["secrets"]["join"], "ABCDEFGH");
+        assert_eq!(a["party"]["size"], json!([2, 8]));
+        assert!(!a["party"].to_string().contains("ABCDEFGH"));
+        assert_eq!(
+            (&a["details_url"], &a["state_url"]),
+            (&json!(PAGE), &json!("https://a.example/x"))
+        );
+        p.share_track = false;
+        let a = room_activity(Some(&song()), &room, &p, true);
+        assert!(!a.to_string().contains("Night bus") && a.get("state_url").is_none());
+        let a = room_activity(None, &room, &p, false);
+        assert_eq!(a["details"], "Listening together");
+    }
+    #[test]
+    fn an_accepted_invitation() {
+        let ev = |s: &str| {
+            format!(r#"{{"cmd":"DISPATCH","evt":"ACTIVITY_JOIN","data":{{"secret":"{s}"}}}}"#)
+        };
+        assert_eq!(
+            joining(FRAME, ev("ABCDEFGH").as_bytes()),
+            Some(Some("ABCDEFGH".into()))
+        );
+        assert_eq!(joining(FRAME, ev("../x").as_bytes()), Some(None));
+        let answer = br#"{"cmd":"SUBSCRIBE","evt":null,"data":{"evt":"ACTIVITY_JOIN"}}"#;
+        assert_eq!(joining(FRAME, answer), None);
     }
     #[test]
     fn private_mode_hides_the_track() {

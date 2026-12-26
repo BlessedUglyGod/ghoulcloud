@@ -25,7 +25,7 @@ pub(super) fn head(ui: &mut egui::Ui, p: Palette, title: &str, right: impl FnOnc
         Align2::LEFT_CENTER,
     );
 }
-fn part(ui: &mut egui::Ui, p: Palette, title: &str) {
+pub(super) fn part(ui: &mut egui::Ui, p: Palette, title: &str) {
     ui.add_space(6.);
     ui.horizontal(|ui| {
         ui.add_space(4.);
@@ -33,7 +33,7 @@ fn part(ui: &mut egui::Ui, p: Palette, title: &str) {
     });
 }
 /// An empty list says what to do and offers exactly that.
-fn empty(ui: &mut egui::Ui, p: Palette, title: &str, text: &str) {
+pub(super) fn empty(ui: &mut egui::Ui, p: Palette, title: &str, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(4.);
         ui.vertical(|ui| {
@@ -50,6 +50,7 @@ impl App {
             Page::Home => self.home_page(ui, p),
             Page::Search => self.search_page(ui, p),
             Page::Library => self.library_page(ui, p),
+            Page::Together => self.together_page(ui, p),
             Page::Likes => self.likes_page(ui, p),
             Page::Playlist(i) => self.playlist_page(ui, p, i),
             Page::CloudPlaylist(i) => self.cloud_playlist_page(ui, p, i),
@@ -77,7 +78,7 @@ impl App {
             self.import();
         }
     }
-    fn sign_in(&mut self, ui: &mut egui::Ui, p: Palette, main: bool) {
+    pub(super) fn sign_in(&mut self, ui: &mut egui::Ui, p: Palette, main: bool) {
         let l = self.state.lang;
         if self.account.is_some() || self.busy.account || self.busy.app {
             return;
@@ -515,6 +516,7 @@ impl App {
             if button(ui, tr(l, "Rename", "Переименовать"), p, false).clicked() {
                 self.playlist_rename = Some((i, name.clone()));
             }
+            self.share_button(ui, p, &name, &rows);
             if let Some(at) = first {
                 if button(ui, tr(l, "Play", "Играть"), p, true).clicked()
                     && !self.is_current(&rows[at].id)
@@ -614,6 +616,7 @@ impl App {
                 .unwrap_or_default()
         });
         head(ui, p, &title, |ui| {
+            self.share_button(ui, p, &title, &rows);
             if let Some(url) = url {
                 if button(
                     ui,

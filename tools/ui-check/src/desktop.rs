@@ -80,6 +80,8 @@ mod settings;
 mod shell;
 #[path = "../../../src/desktop/theme.rs"]
 mod theme;
+#[path = "../../../src/desktop/together_page.rs"]
+mod together_page;
 #[path = "../../../src/desktop/track_rows.rs"]
 mod track_rows;
 #[path = "../../../src/desktop/transport.rs"]
@@ -179,6 +181,29 @@ mod discord {
         true
     }
 }
+struct Me {
+    session: api::Session,
+    name: String,
+    visible: bool,
+}
+/// The session thread: keeps what was asked, shows what a test puts in.
+#[derive(Default)]
+struct Party {
+    view: RefCell<Arc<ghoulcloud::together::View>>,
+    asked: RefCell<Vec<ghoulcloud::together::Op>>,
+}
+impl Party {
+    fn me(&self, _: Option<Me>) {}
+    fn ask(&self, op: ghoulcloud::together::Op) {
+        self.asked.borrow_mut().push(op);
+    }
+    fn view(&self) -> Arc<ghoulcloud::together::View> {
+        self.view.borrow().clone()
+    }
+    fn notice(&self) -> Option<String> {
+        None
+    }
+}
 struct Discord;
 impl Discord {
     fn link(&self) -> Link {
@@ -237,7 +262,13 @@ impl App {
         self.dirty = false;
     }
     fn new() -> Self {
-        Self::blank(State::default(), PathBuf::new(), Engine::default(), Discord)
+        Self::blank(
+            State::default(),
+            PathBuf::new(),
+            Engine::default(),
+            Discord,
+            Party::default(),
+        )
     }
 }
 
