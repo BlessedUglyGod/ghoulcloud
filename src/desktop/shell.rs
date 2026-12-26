@@ -315,7 +315,13 @@ impl App {
     }
 }
 impl eframe::App for App {
+    #[cfg(feature = "puppet")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        puppet::play(ctx, raw);
+    }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(feature = "puppet")]
+        puppet::shaders(_frame.gl());
         while let Ok(event) = self.events.try_recv() {
             self.take_in(ctx, event);
         }

@@ -2,6 +2,15 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.13.0 · 2026-12-26 · Liquid glass
+- The glass is real now. The graphics card copies what lies behind each piece, blurs it and bends it at the round edges, with soft light where the edge turns. Panels, buttons, handles, menus and hints are made of it. No frames and no lines.
+- The page runs on under the player and can be seen through it. Lines dissolve at the top instead of being cut off.
+- The glass under the pointer flows from line to line, and so does the bright piece in the menu.
+- Paw prints lie behind the glass and can be seen through tracks and panels. On a cover they are pressed on top of it.
+- The right button leaves a paw anywhere, on a track as well, except where it opens a menu. Held and moved, it leaves a trail.
+- A new wallpaper of dark folds with the steps of a cat, in the colors of the desk. Covers are rounded.
+- It costs little: on a laptop without a graphics card of its own, a frame of a full HD window takes under 4 ms. A card without OpenGL 3.1 gets the plain look.
+
 ## 0.12.1 · 2026-12-26 · Fewer requests to SoundCloud
 SoundCloud allows a fixed number of starts and of like requests a day, for all listeners of this app together.
 - Similar tracks that follow by themselves stop after three hours in which nobody touched the app. The next track waits on pause, Play goes on. Your own lists play to their end as before.

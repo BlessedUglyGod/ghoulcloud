@@ -147,7 +147,8 @@ impl App {
     fn welcome(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
         let w = ui.available_width() - 1.;
-        let h = (ui.clip_rect().height() - 6.).clamp(240., 430.);
+        let plan = desk::Plan::new(ui.ctx().screen_rect(), self.deck.track.is_some());
+        let h = (plan.content.height() - 6.).clamp(240., 430.);
         let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
         surface(ui.painter(), r, p, Surface::Card);
         let tape = Rect::from_min_max(
@@ -328,7 +329,7 @@ impl App {
             ];
             ui.spacing_mut().interact_size.y = 39.;
             ui.spacing_mut().button_padding.x = 14.;
-            let sort = egui::ComboBox::from_id_salt("sort")
+            egui::ComboBox::from_id_salt("sort")
                 .width(160.)
                 .selected_text(R::new(choices[self.library_sort.min(2)]).font(font(14., 500)))
                 .show_ui(ui, |ui| {
@@ -336,7 +337,6 @@ impl App {
                         ui.selectable_value(&mut self.library_sort, i, v);
                     }
                 });
-            motion::block(ui.painter(), sort.response.rect);
         });
         let filter = self.library_filter.clone();
         let rows = self.library_view(self.library_sort, &filter);

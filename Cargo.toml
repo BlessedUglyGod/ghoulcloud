@@ -1,9 +1,13 @@
 [package]
 name = "ghoulcloud"
-version = "0.12.1"
+version = "0.13.0"
 edition = "2021"
 license = "MIT"
 publish = false
+
+[features]
+# A script moves the pointer in the real window and photographs it. For checks, never in a release.
+puppet = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

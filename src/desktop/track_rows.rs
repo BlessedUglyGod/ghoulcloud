@@ -128,7 +128,7 @@ impl App {
         if feedback.light > 0.001 || current {
             let k = feedback.light.max(if current { 0.75 } else { 0. });
             ui.painter()
-                .rect_filled(art, 8, alpha(p.bg, (165. * k) as u8));
+                .rect_filled(art, cover_round(art.size()), alpha(p.bg, (165. * k) as u8));
             icon(
                 ui.painter(),
                 Rect::from_center_size(art.center(), Vec2::splat(22.)),

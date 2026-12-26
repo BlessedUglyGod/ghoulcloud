@@ -139,9 +139,9 @@ pub(super) fn rail(
         );
     }
     if enabled {
-        let big = resp.hovered() || resp.dragged();
-        ui.painter()
-            .circle_filled(pos2(end, r.center().y), if big { 7. } else { 5. }, p.accent);
+        let open = resp.hovered() || resp.dragged();
+        let open = ui.ctx().animate_bool_with_time(id, open, 0.14);
+        knob(ui.painter(), pos2(end, r.center().y), p, open);
     }
     resp.widget_info(|| {
         let mut w = egui::WidgetInfo::labeled(egui::WidgetType::Slider, enabled, name);
@@ -155,6 +155,8 @@ pub(super) fn rail(
 impl App {
     pub(super) fn playbar(&mut self, ui: &mut egui::Ui, r: Rect, p: Palette) {
         let l = self.state.lang;
+        // The page runs on below: what is there must not take the clicks of the player.
+        ui.interact(r, ui.id().with("player"), Sense::CLICK);
         surface(ui.painter(), r, p, Surface::Slab);
         let side = (r.width() * 0.29).clamp(210., 400.);
         self.now_line(

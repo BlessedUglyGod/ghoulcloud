@@ -24,6 +24,7 @@ const FIELDS: [&str; 11] = [
     "client-secret",
     "room-code",
 ];
+const BAR: f32 = 10.;
 /// Every measure of the layout in one place, for the window and for the UI check.
 #[derive(Clone, Copy)]
 pub(super) struct Plan {
@@ -89,6 +90,19 @@ impl Plan {
             player,
         }
     }
+    /// The page goes on below the player, which floats above it. The plain painter cannot blur what
+    /// lies behind, so there the page ends earlier.
+    pub(super) fn page(&self) -> Rect {
+        let bottom = if lens::ready() {
+            self.board.bottom()
+        } else {
+            self.content.bottom()
+        };
+        // The scroll bar has the gap next to the page for itself.
+        self.content
+            .with_max_y(bottom)
+            .with_max_x(self.content.right() + BAR)
+    }
     fn slot(&self, i: f32) -> Rect {
         Rect::from_min_size(
             self.menu.min + vec2(7., 7. + self.step * i),
@@ -121,6 +135,31 @@ fn nav(lang: Language, n: Nav) -> (Page, &'static str, Icon) {
             Icon::Gear,
         ),
     }
+}
+/// Somebody with soft feet has walked over the wallpaper: middle, size, turn, strength.
+fn trail(plan: &Plan) -> Vec<(Pos2, f32, f32, f32)> {
+    let y = plan.queue.center().y;
+    let x = plan.content.left();
+    let mut out = vec![
+        (pos2(x + 2., y + 5.), 24., 18., 0.13),
+        (pos2(x + 25., y - 7.), 24., 32., 0.10),
+    ];
+    if lens::ready() {
+        let (from, to) = (
+            plan.content.left_bottom() + vec2(90., -30.),
+            plan.content.right_top() + vec2(-70., 70.),
+        );
+        let way = (to - from).normalized();
+        let side = vec2(-way.y, way.x);
+        let n = ((to - from).length() / 104.) as i32;
+        out.extend((0..=n).map(|i| {
+            let foot = if i % 2 == 0 { 1. } else { -1. };
+            let at = from + way * (104. * i as f32) + side * foot * 27.;
+            let turn = way.x.atan2(-way.y).to_degrees() + foot * 7.;
+            (at, 58., turn, 0.05)
+        }));
+    }
+    out
 }
 impl App {
     pub(super) fn jump(&mut self, page: Page) {
@@ -189,8 +228,13 @@ impl App {
         s.visuals = egui::Visuals::dark();
         s.visuals.panel_fill = p.bg;
         s.visuals.window_fill = mix(p.sidebar, p.card, 0.5);
+        if lens::ready() {
+            // The glass below it does the rest.
+            s.visuals.window_fill = alpha(s.visuals.window_fill, 90);
+            s.visuals.popup_shadow = egui::Shadow::NONE;
+        }
         s.visuals.window_stroke = Stroke::NONE;
-        s.visuals.menu_corner_radius = 14.into();
+        s.visuals.menu_corner_radius = 18.into();
         for w in [
             &mut s.visuals.widgets.inactive,
             &mut s.visuals.widgets.hovered,
@@ -230,6 +274,9 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(if calm { 250 } else { 66 }));
         }
         self.style(ctx, p);
+        if lens::ready() {
+            under_popups(ctx, p);
+        }
         egui::CentralPanel::default()
             .frame(Frame::NONE)
             .show(ctx, |ui| {
@@ -241,6 +288,9 @@ impl App {
                 backdrop.set_clip_rect(back);
                 wallpaper(&backdrop, back, p);
                 let doodles = ui.painter().add(egui::Shape::Noop);
+                if lens::ready() {
+                    backdrop.add(lens::scene(back));
+                }
                 self.masthead(ui, &plan, p);
                 self.menu(ui, &plan, p);
                 if self.menu_edit {
@@ -248,44 +298,50 @@ impl App {
                 } else {
                     self.playlists(ui, plan.lists, p);
                 }
-                zone(
-                    ui,
-                    plan.content,
-                    ("content", format!("{:?}", self.page)),
-                    |ui| {
-                        let mut area = egui::ScrollArea::vertical()
-                            .id_salt(("body", format!("{:?}", self.page)))
-                            .auto_shrink([false, false]);
-                        // After a restart the list grows until its old place exists again.
-                        let still = self.page_wanted.is_none();
-                        if let (Some(y), true) = (self.scroll_wanted, still) {
-                            area = area.vertical_scroll_offset(y);
+                let page = plan.page();
+                zone(ui, page, ("content", format!("{:?}", self.page)), |ui| {
+                    let bed = ui.painter().add(egui::Shape::Noop);
+                    let mut top = 0.;
+                    let mut area = egui::ScrollArea::vertical()
+                        .id_salt(("body", format!("{:?}", self.page)))
+                        .scroll_bar_rect(page.with_max_y(plan.content.bottom()))
+                        .auto_shrink([false, false]);
+                    // After a restart the list grows until its old place exists again.
+                    let still = self.page_wanted.is_none();
+                    if let (Some(y), true) = (self.scroll_wanted, still) {
+                        area = area.vertical_scroll_offset(y);
+                    }
+                    let scroll = area.show(ui, |ui| {
+                        top = ui.min_rect().top();
+                        ui.set_width(plan.content.width());
+                        self.render_page(ui, p);
+                        ui.add_space(page.bottom() - plan.content.bottom() + 4.);
+                    });
+                    if lens::ready() {
+                        if let Some((r, seen)) = motion::line_glass(ui.ctx(), top) {
+                            let glass = lens::glass(ui.ctx(), line_face(r, p, false, seen));
+                            ui.painter().set(bed, glass);
                         }
-                        let scroll = area.show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            self.render_page(ui, p);
-                            ui.add_space(4.);
-                        });
-                        if let (Some(y), true) = (self.scroll_wanted, still) {
-                            let there = scroll.content_size.y - scroll.inner_rect.height() >= y;
-                            let moved =
-                                ui.input(|i| i.raw_scroll_delta != Vec2::ZERO || i.time > 20.);
-                            if there || moved {
-                                self.scroll_wanted = None;
-                            }
+                        // Lines dissolve on their way out instead of being cut off.
+                        let gone = (scroll.state.offset.y / 24.).min(1.);
+                        if gone > 0. {
+                            let edge = page.with_max_y(page.top() + 26.);
+                            let (top, end) = (edge.top(), edge.bottom());
+                            ui.painter().add(lens::fade(edge, top, end, gone));
                         }
-                        self.trace_page(scroll.state.offset.y);
-                        if scroll.content_size.y > scroll.inner_rect.height() {
-                            motion::block(
-                                ui.painter(),
-                                Rect::from_min_max(
-                                    pos2(plan.content.right() - 12., plan.content.top()),
-                                    plan.content.max,
-                                ),
-                            );
+                        let below = page.with_min_y(plan.content.bottom() + 4.);
+                        let (whole, none) = (plan.player.bottom() - 4., below.top());
+                        ui.painter().add(lens::fade(below, whole, none, 1.));
+                    }
+                    if let (Some(y), true) = (self.scroll_wanted, still) {
+                        let there = scroll.content_size.y - scroll.inner_rect.height() >= y;
+                        let moved = ui.input(|i| i.raw_scroll_delta != Vec2::ZERO || i.time > 20.);
+                        if there || moved {
+                            self.scroll_wanted = None;
                         }
-                    },
-                );
+                    }
+                    self.trace_page(scroll.state.offset.y);
+                });
                 if let Some(r) = plan.side {
                     self.side(ui, r, p);
                 }
@@ -295,12 +351,7 @@ impl App {
                     self.ask_discord(ui, &plan, p);
                 }
                 self.call_above(ui, &plan, p);
-                // Two quiet prints next to the name, as on the original desk.
-                let y = plan.queue.center().y;
-                let marks = [
-                    (pos2(plan.content.left() + 2., y + 5.), 18., 0.13),
-                    (pos2(plan.content.left() + 25., y - 7.), 32., 0.10),
-                ];
+                let marks = trail(&plan);
                 motion::finish(
                     ui,
                     plan.board,
@@ -313,7 +364,7 @@ impl App {
     }
     fn masthead(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
         let lang = self.state.lang;
-        header_text(
+        fit(
             ui.painter(),
             Rect::from_min_max(
                 pos2(plan.menu.left() + 8., plan.search.top() - 2.),
@@ -338,7 +389,6 @@ impl App {
                 ),
                 tr(lang, "Click to hide.", "Нажми, чтобы скрыть.")
             );
-            motion::block(ui.painter(), r);
             let mark = icon_button(ui, r, "updated", Icon::Fresh, &story, p, true);
             if mark.clicked() {
                 self.updated_from = None;
@@ -397,7 +447,6 @@ impl App {
         } else {
             tr(lang, "Queue", "Очередь").into()
         };
-        motion::block(ui.painter(), q);
         let qr = interact(ui, q, "queue-toggle", &qstr);
         let feedback = motion::alive(&qr, true, Some(egui::Key::Q));
         let on = self.page == Page::Queue;
@@ -441,6 +490,15 @@ impl App {
         let mut edit = false;
         zone(ui, plan.menu, "nav", |ui| {
             let order = self.state.menu();
+            // The bright piece flows from the old entry to the new one.
+            let here = order.iter().position(|n| nav(lang, *n).0 == self.page);
+            let pill = here.filter(|_| !self.menu_edit).map(|i| {
+                let id = egui::Id::new("menu-pill");
+                motion::glide(ui.ctx(), id, plan.slot(i as f32))
+            });
+            if let Some(pill) = pill {
+                pill_face(ui.painter(), pill, 19., p, true, 0.);
+            }
             for (i, n) in order.iter().enumerate() {
                 let (page, name, ico) = nav(lang, *n);
                 let mut r = plan.slot(i as f32);
@@ -503,11 +561,13 @@ impl App {
                     }
                     grip_item(ui, r, name, ico, p, held, resp.hovered(), resp.has_focus());
                 } else {
-                    let selected = self.page == page;
-                    let resp = rail_item(ui, r, *n, i, name, ico, p, selected);
+                    let covered = pill.map_or(0., |pill| pill.intersect(r).height().max(0.));
+                    let lit = covered / r.height();
+                    let resp = rail_item(ui, r, *n, i, name, ico, p, lit);
                     if resp.0 {
                         self.jump(page);
                     }
+                    motion::own_right_click(ui.ctx(), r);
                     resp.1.context_menu(|ui| {
                         if ui.button(tr(lang, "Edit menu", "Изменить меню")).clicked() {
                             edit = true;
@@ -797,7 +857,6 @@ impl App {
         );
         // Whatever lies under the question must not take its clicks.
         ui.interact(r, ui.id().with("discord-ask"), Sense::click());
-        ui.painter().rect_filled(r, 18, mix(p.sidebar, p.card, 0.6));
         surface(ui.painter(), r, p, Surface::Slab);
         let mut answer = None;
         zone(ui, r.shrink2(vec2(18., 12.)), "discord-ask", |ui| {
@@ -843,7 +902,6 @@ impl App {
             ),
             size,
         );
-        ui.painter().rect_filled(r, 16, mix(p.sidebar, p.card, 0.6));
         surface(ui.painter(), r, p, Surface::Slab);
         ui.painter().galley(r.min + vec2(18., 10.), g, p.text);
         let resp = ui.interact(r, ui.id().with("toast"), Sense::click());

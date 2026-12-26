@@ -159,42 +159,6 @@ fn material(r: Rect, radius: f32, angle: f32, stops: &[(f32, C)]) -> Shape {
 fn gradient(r: Rect, radius: f32, a: C, b: C, c: C) -> Shape {
     material(r, radius, 75., &[(0., a), (0.46, b), (1., c)])
 }
-/// Thick glass gathers light at its edge: a soft band that fades inwards, brightest towards the
-/// light and opposite to it. There is no line anywhere.
-fn lens(r: Rect, radius: f32, width: f32, color: C, strength: f32) -> Shape {
-    let width = width.min(r.width().min(r.height()) * 0.5);
-    let outer = outline(r, radius);
-    let mut mesh = egui::Mesh::default();
-    let sun = vec2(-0.45, -0.89);
-    // Up within one point at the very edge, then a round fade.
-    let steps = [(-0.5, 0.), (0.5, 1.), (width * 0.35, 0.4), (width, 0.)];
-    let rings = steps.map(|(d, _)| outline(r.shrink(d), radius - d));
-    for (i, o) in outer.iter().enumerate() {
-        let corner = r
-            .shrink(radius.min(r.width().min(r.height()) * 0.5))
-            .clamp(*o);
-        let side = (*o - corner).normalized().dot(sun);
-        let lit = if side > 0. {
-            side.powi(2)
-        } else {
-            0.55 * side.powi(4)
-        };
-        for (ring, (_, fade)) in rings.iter().zip(steps) {
-            let a = strength * fade * (0.12 + 0.88 * lit);
-            mesh.colored_vertex(ring[i], alpha(color, (a * 255.) as u8));
-        }
-    }
-    let (n, row) = (outer.len() as u32, steps.len() as u32);
-    for i in 0..n {
-        let j = (i + 1) % n;
-        for k in 0..row - 1 {
-            let (a, b) = (i * row + k, j * row + k);
-            mesh.add_triangle(a, b, a + 1);
-            mesh.add_triangle(a + 1, b, b + 1);
-        }
-    }
-    Shape::mesh(mesh)
-}
 fn shadow(r: Rect, radius: f32, color: C, blur: u8, y: i8, spread: u8) -> Shape {
     egui::epaint::Shadow {
         offset: [0, y],
@@ -213,17 +177,17 @@ pub(super) enum Surface {
     /// A hollow to type into.
     Inset,
 }
+/// The plain way, without the graphics card.
 fn surface_shapes(r: Rect, p: Palette, s: Surface) -> Vec<Shape> {
-    let (rad, body, depth, edge) = match s {
-        Surface::Card => (24., 150, (22, 8, 60), 0.09),
-        Surface::Slab => (28., 214, (30, 10, 110), 0.16),
+    let (rad, body, (blur, y, dark)) = match s {
+        Surface::Card => (24., 190, (22, 8, 60)),
+        Surface::Slab => (28., 250, (30, 10, 110)),
         Surface::Inset => {
             let deep = mix(p.sidebar, p.bg, 0.4);
             let fill = Shape::rect_filled(r, r.height().min(42.) * 0.5, alpha(deep, 205));
             return vec![fill];
         }
     };
-    let (blur, y, dark) = depth;
     let stops = [
         (0., alpha(mix(p.card, p.soft, 0.13), body)),
         (0.4, alpha(p.card, body)),
@@ -232,22 +196,140 @@ fn surface_shapes(r: Rect, p: Palette, s: Surface) -> Vec<Shape> {
     vec![
         shadow(r, rad, alpha(mix(p.bg, C::BLACK, 0.5), dark), blur, y, 0),
         material(r, rad, 80., &stops),
-        lens(r, rad, 22., mix(p.soft, p.text, 0.6), edge),
     ]
 }
+/// One piece of glass. Lengths are in points.
+#[derive(Clone, Copy)]
+pub(super) struct Glass {
+    pub rect: Rect,
+    pub radius: f32,
+    /// The color of the glass itself, and how much of it there is.
+    pub tint: C,
+    /// Its other end, and which way: 90 is down, less is along the piece.
+    pub tint_to: C,
+    pub tilt: f32,
+    pub dye: f32,
+    /// How blurred things look through it: 0 clear, 1 soft, 2 frosted.
+    pub frost: f32,
+    /// The round edge: how wide it is and how far it bends the picture.
+    pub bezel: f32,
+    pub bend: f32,
+    /// Reflections and their color.
+    pub shine: f32,
+    pub light: C,
+    /// Shadow: how dark, how soft, how far below.
+    pub shadow: [f32; 3],
+    /// Light under the pointer.
+    pub hand: f32,
+    pub opacity: f32,
+    /// Shows everything painted so far, not only the wallpaper: for pieces that float above others.
+    pub above: bool,
+}
+/// Is this a light desk with dark words?
+fn day(p: Palette) -> bool {
+    let light = |c: C| c.r() as u32 + c.g() as u32 + c.b() as u32;
+    light(p.bg) > light(p.text)
+}
+fn piece(r: Rect, p: Palette, s: Surface) -> Glass {
+    let day = day(p);
+    let light = if day {
+        C::WHITE
+    } else {
+        mix(p.soft, p.text, 0.6)
+    };
+    let dark = |n: f32| if day { n * 0.4 } else { n };
+    let card = Glass {
+        rect: r,
+        radius: 26.,
+        tint: p.card,
+        tint_to: p.card,
+        tilt: 90.,
+        dye: 0.40,
+        frost: 1.5,
+        bezel: 22.,
+        bend: 30.,
+        shine: 1.,
+        light,
+        shadow: [dark(0.30), 22., 8.],
+        hand: 0.05,
+        opacity: 1.,
+        above: false,
+    };
+    match s {
+        Surface::Card => card,
+        Surface::Slab => Glass {
+            radius: 32.,
+            tint: mix(p.bg, p.card, 0.7),
+            tint_to: mix(p.bg, p.card, 0.7),
+            dye: 0.46,
+            frost: 1.3,
+            bezel: 28.,
+            bend: 40.,
+            shadow: [dark(0.46), 26., 10.],
+            above: true,
+            ..card
+        },
+        Surface::Inset => Glass {
+            radius: r.height().min(42.) * 0.5,
+            tint: p.bg,
+            tint_to: p.bg,
+            dye: 0.42,
+            frost: 1.,
+            bezel: 14.,
+            bend: 16.,
+            shine: 0.7,
+            shadow: [0., 1., 0.],
+            ..card
+        },
+    }
+}
+fn surface_shape(ctx: &egui::Context, r: Rect, p: Palette, s: Surface) -> Shape {
+    if lens::ready() {
+        lens::glass(ctx, piece(r, p, s))
+    } else {
+        Shape::Vec(surface_shapes(r, p, s))
+    }
+}
 pub(super) fn surface(paint: &Painter, r: Rect, p: Palette, s: Surface) {
-    motion::block(paint, r);
-    paint.add(Shape::Vec(surface_shapes(r, p, s)));
+    paint.add(surface_shape(paint.ctx(), r, p, s));
+}
+/// What lies under a line of a list: nothing, until it is pointed at or plays.
+pub(super) fn line_face(r: Rect, p: Palette, on: bool, opacity: f32) -> Glass {
+    let day = day(p);
+    let tint = if day { C::WHITE } else { p.soft };
+    let dye = if on { 0.17 } else { 0.10 };
+    Glass {
+        radius: 20.,
+        tint,
+        tint_to: tint,
+        dye: if day { dye * 4. } else { dye },
+        frost: 0.6,
+        bezel: 18.,
+        bend: 26.,
+        shine: 1.1,
+        shadow: [if day { 0.14 } else { 0.30 }, 14., 6.],
+        hand: 0.09,
+        opacity,
+        ..piece(r, p, Surface::Card)
+    }
 }
 /// What lies under a line of a list: nothing, until it is pointed at or plays.
 pub(super) fn row_face(paint: &Painter, r: Rect, p: Palette, light: f32, on: bool) {
-    motion::block(paint, r);
-    let glass = if on { 34. } else { 0. } + light * 22.;
-    if glass > 0.1 {
+    let ctx = paint.ctx();
+    if !lens::ready() {
+        let glass = if on { 34. } else { 0. } + light * 22.;
         paint.rect_filled(r, 16, alpha(p.soft, glass as u8));
+        return;
+    }
+    let hand = ctx.pointer_hover_pos();
+    if light > 0.01 && hand.is_some_and(|h| r.contains(h)) {
+        // One piece of glass flows from line to line, below all of them.
+        motion::point_at(ctx, r);
+    } else if light > 0.99 && !on {
+        paint.add(lens::glass(ctx, line_face(r, p, false, light)));
     }
     if on {
-        paint.add(lens(r, 16., 10., p.text, 0.12));
+        paint.add(lens::glass(ctx, line_face(r, p, true, 1.)));
     }
 }
 pub(super) fn panel(ui: &mut Ui, p: Palette, content: impl FnOnce(&mut Ui)) {
@@ -261,9 +343,8 @@ pub(super) fn panel(ui: &mut Ui, p: Palette, content: impl FnOnce(&mut Ui)) {
             content(ui);
         })
         .response;
-    motion::block(ui.painter(), resp.rect);
-    ui.painter()
-        .set(idx, Shape::Vec(surface_shapes(resp.rect, p, Surface::Card)));
+    let glass = surface_shape(ui.ctx(), resp.rect, p, Surface::Card);
+    ui.painter().set(idx, glass);
 }
 pub(super) fn zone<T>(
     ui: &mut Ui,
@@ -280,15 +361,7 @@ pub(super) fn zone<T>(
     child.set_clip_rect(r.intersect(ui.clip_rect()));
     f(&mut child)
 }
-fn fit_bounds(
-    paint: &Painter,
-    r: Rect,
-    txt: &str,
-    s: f32,
-    w: u16,
-    color: C,
-    align: Align2,
-) -> Rect {
+pub(super) fn fit(paint: &Painter, r: Rect, txt: &str, s: f32, w: u16, color: C, align: Align2) {
     let mut job = egui::text::LayoutJob::simple_singleline(txt.into(), font(s, w), color);
     job.wrap.max_width = r.width().max(1.);
     job.wrap.max_rows = 1;
@@ -297,21 +370,6 @@ fn fit_bounds(
     let g = paint.layout_job(job);
     let rect = align.align_size_within_rect(g.size(), r);
     paint.with_clip_rect(r).galley(rect.min, g, color);
-    r.intersect(rect)
-}
-pub(super) fn fit(paint: &Painter, r: Rect, txt: &str, s: f32, w: u16, color: C, align: Align2) {
-    fit_bounds(paint, r, txt, s, w, color, align);
-}
-pub(super) fn header_text(
-    paint: &Painter,
-    r: Rect,
-    txt: &str,
-    s: f32,
-    w: u16,
-    color: C,
-    align: Align2,
-) {
-    motion::header_label(paint, fit_bounds(paint, r, txt, s, w, color, align));
 }
 pub(super) fn label(ui: &mut Ui, s: impl Into<String>, size: f32, color: C) {
     let w = if size >= 18. {
@@ -343,6 +401,37 @@ pub(super) fn halo(paint: &Painter, r: Rect, rad: f32, p: Palette, t: f32) {
     }
 }
 pub(super) fn pill_face(paint: &Painter, r: Rect, rad: f32, p: Palette, active: bool, light: f32) {
+    if lens::ready() {
+        let h = r.height().min(r.width());
+        let clear = if day(p) {
+            C::WHITE
+        } else {
+            mix(p.card, p.soft, 0.4)
+        };
+        paint.add(lens::glass(
+            paint.ctx(),
+            Glass {
+                radius: rad,
+                tint: if active { p.accent } else { clear },
+                tint_to: if active { p.hot } else { clear },
+                tilt: p.tilt,
+                dye: if active { 0.88 } else { 0.26 + 0.12 * light },
+                frost: 0.9,
+                bezel: h * 0.42,
+                bend: h * 0.55,
+                shine: if active { 1.4 } else { 1.2 + 0.5 * light },
+                light: if active || day(p) {
+                    C::WHITE
+                } else {
+                    mix(p.soft, p.text, 0.6)
+                },
+                shadow: [if day(p) { 0.14 } else { 0.26 }, 9., 3.],
+                hand: 0.12,
+                ..piece(r, p, Surface::Card)
+            },
+        ));
+        return;
+    }
     if active {
         paint.add(shadow(r, rad, alpha(p.glow, 54), 14, 4, 0));
     }
@@ -361,14 +450,6 @@ pub(super) fn pill_face(paint: &Painter, r: Rect, rad: f32, p: Palette, active: 
         ]
     };
     paint.add(material(r, rad, if active { p.tilt } else { 90. }, &stops));
-    let shine = if active { C::WHITE } else { p.text };
-    paint.add(lens(
-        r,
-        rad,
-        r.height() * 0.4,
-        shine,
-        if active { 0.36 } else { 0.2 },
-    ));
 }
 pub(super) struct GlassButton {
     response: egui::Response,
@@ -419,10 +500,29 @@ pub(super) fn button(ui: &mut Ui, s: impl Into<String>, p: Palette, active: bool
         activated: feedback.clicked,
     }
 }
+/// Menus, tooltips and pickers lie on glass too. It goes under them before they are drawn, at the
+/// place they had a moment ago.
+pub(super) fn under_popups(ctx: &egui::Context, p: Palette) {
+    let open: Vec<_> = ctx.memory(|m| {
+        let all = m.areas().visible_layer_ids().into_iter();
+        all.filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip))
+            .filter_map(|l| Some((l, m.area_rect(l.id)?)))
+            .collect()
+    });
+    for (layer, r) in open {
+        let glass = Glass {
+            radius: 18.,
+            bezel: 18.,
+            bend: 26.,
+            ..piece(r, p, Surface::Slab)
+        };
+        ctx.layer_painter(layer).add(lens::glass(ctx, glass));
+    }
+}
 pub(super) fn focus_ring(paint: &Painter, r: Rect, p: Palette) {
     paint.rect_stroke(
         r.expand(1.5),
-        9,
+        (r.height() * 0.5).min(20.) + 1.5,
         Stroke::new(1.6_f32, p.text),
         egui::StrokeKind::Outside,
     );
@@ -435,7 +535,7 @@ pub(super) fn rail_item(
     text: &str,
     ico: Icon,
     p: Palette,
-    active: bool,
+    lit: f32,
 ) -> (bool, egui::Response) {
     let resp = interact(ui, r, ("rail", id), text);
     let hotkey = [
@@ -444,30 +544,42 @@ pub(super) fn rail_item(
         egui::Key::Num3,
         egui::Key::Num4,
         egui::Key::Num5,
-    ][place.min(4)];
+        egui::Key::Num6,
+    ][place.min(5)];
     let feedback = motion::alive(&resp, true, Some(hotkey));
     feedback.paint(ui.painter(), r, || {
-        if active {
-            pill_face(ui.painter(), r, 14., p, true, feedback.light)
-        } else if feedback.light > 0.001 {
-            halo(ui.painter(), r, 14., p, feedback.light);
-            ui.painter()
-                .rect_filled(r, 14, alpha(p.soft, (feedback.light * 24.) as u8));
-        }
+        hover_face(ui.painter(), r, 19., p, feedback.light * (1. - lit));
         if resp.has_focus() {
             focus_ring(ui.painter(), r, p);
         }
-        let ink = if active { p.on } else { p.text };
+        let ink = mix(p.text, p.on, lit);
         rail_words(ui, r, text, ico, ink, 34.);
         key(
             ui.painter(),
             Rect::from_center_size(pos2(r.right() - 19., r.center().y), vec2(21., 21.)),
             p,
             &(place + 1).to_string(),
-            active,
+            lit > 0.5,
         );
     });
     (feedback.clicked, resp)
+}
+/// Under an entry of a menu that is pointed at.
+fn hover_face(paint: &Painter, r: Rect, rad: f32, p: Palette, light: f32) {
+    if light < 0.01 {
+        return;
+    }
+    if lens::ready() {
+        let glass = Glass {
+            radius: rad,
+            shadow: [0.18, 8., 3.],
+            ..line_face(r, p, false, light)
+        };
+        paint.add(lens::glass(paint.ctx(), glass));
+    } else {
+        halo(paint, r, rad, p, light);
+        paint.rect_filled(r, rad, alpha(p.soft, (light * 24.) as u8));
+    }
 }
 fn rail_words(ui: &Ui, r: Rect, text: &str, ico: Icon, ink: C, right: f32) {
     icon(
@@ -500,7 +612,7 @@ pub(super) fn grip_item(
     lit: bool,
     focus: bool,
 ) {
-    pill_face(ui.painter(), r, 14., p, held, if lit { 0.6 } else { 0. });
+    pill_face(ui.painter(), r, 19., p, held, if lit { 0.6 } else { 0. });
     if focus {
         focus_ring(ui.painter(), r, p);
     }
@@ -529,10 +641,9 @@ pub(super) fn list_item(
     let resp = interact(ui, r, ("list", id), text);
     let feedback = motion::alive(&resp, true, None);
     if active {
-        pill_face(ui.painter(), r, 12., p, true, 0.);
-    } else if feedback.light > 0.001 {
-        ui.painter()
-            .rect_filled(r, 12, alpha(p.soft, (feedback.light * 28.) as u8));
+        pill_face(ui.painter(), r, 17., p, true, 0.);
+    } else {
+        hover_face(ui.painter(), r, 17., p, feedback.light);
     }
     if resp.has_focus() {
         focus_ring(ui.painter(), r.shrink(2.), p);
@@ -689,96 +800,29 @@ pub(super) fn field_with(
         ui.ctx().request_repaint();
     }
     if response.has_focus() {
-        ui.painter().add(lens(r, 19., 9., p.accent, 0.55));
+        ui.painter()
+            .rect_filled(r, r.height() * 0.5, alpha(p.accent, 24));
     }
     response
 }
-// A mark that moves underneath a translucent card on resize or navigation must never
-// tint the text/controls above it. Keep only the polygon pieces outside its clipped face.
-fn cut_out(points: Vec<Pos2>, r: Rect, out: &mut Vec<Vec<Pos2>>) {
-    let bounds = Rect::from_points(&points);
-    if !r.intersects(bounds) {
-        out.push(points);
-        return;
-    }
-    if r.contains_rect(bounds) {
-        return;
-    }
-    let mut inside = points;
-    for (axis, origin) in [
-        (vec2(1., 0.), r.left()),
-        (vec2(-1., 0.), -r.right()),
-        (vec2(0., 1.), r.top()),
-        (vec2(0., -1.), -r.bottom()),
-    ] {
-        let distance = |p: Pos2| p.to_vec2().dot(axis) - origin;
-        let outside = clip_polygon(&inside, |p| -distance(p));
-        if outside.len() >= 3 {
-            out.push(outside);
-        }
-        inside = clip_polygon(&inside, distance);
-        if inside.len() < 3 {
-            break;
-        }
-    }
-}
-pub(super) fn paw_shape(
-    board: Rect,
-    at: Pos2,
-    size: f32,
-    turn: f32,
-    color: C,
-    covers: &[Rect],
-) -> Shape {
+/// A print without the graphics card: four toes and a pad.
+pub(super) fn paw_shape(at: Pos2, size: f32, turn: f32, color: C) -> Shape {
     let rotation = egui::emath::Rot2::from_angle(turn.to_radians());
-    let edge = if board.shrink(30. + size).contains(at) {
-        Vec::new()
-    } else {
-        outline(board, 30.)
-    };
-    let mut dots = Vec::with_capacity(5);
-    for (x, y, w, h) in [
+    let dots = [
         (0.5, 0.69, 0.5, 0.42),
         (0.14, 0.42, 0.21, 0.27),
         (0.38, 0.2, 0.22, 0.3),
         (0.63, 0.2, 0.22, 0.3),
         (0.87, 0.42, 0.21, 0.27),
-    ] {
-        let mut points: Vec<_> = (0..24)
-            .map(|i| {
-                let t = TAU * i as f32 / 24.;
-                at + rotation
-                    * (vec2(x - 0.5 + w * 0.5 * t.cos(), y - 0.5 + h * 0.5 * t.sin()) * size)
-            })
-            .collect();
-        for (a, b) in edge.iter().zip(edge.iter().cycle().skip(1)) {
-            let delta = *b - *a;
-            points = clip_polygon(&points, |pt| {
-                delta.x * (pt.y - a.y) - delta.y * (pt.x - a.x)
-            });
-            if points.len() < 3 {
-                break;
-            }
-        }
-        if points.len() < 3 {
-            continue;
-        }
-        let mut pieces = vec![points];
-        for &cover in covers.iter().filter(|r| r.expand(size).contains(at)) {
-            let mut visible = Vec::new();
-            for piece in pieces {
-                cut_out(piece, cover, &mut visible);
-            }
-            pieces = visible;
-            if pieces.is_empty() {
-                break;
-            }
-        }
-        for piece in pieces {
-            dots.push(Shape::convex_polygon(piece, color, Stroke::NONE));
-        }
-    }
-    Shape::Vec(dots)
+    ];
+    let dot = |(x, y, w, h): (f32, f32, f32, f32)| {
+        let edge = (0..24).map(|i| {
+            let t = TAU * i as f32 / 24.;
+            at + rotation * (vec2(x - 0.5 + w * 0.5 * t.cos(), y - 0.5 + h * 0.5 * t.sin()) * size)
+        });
+        Shape::convex_polygon(edge.collect(), color, Stroke::NONE)
+    };
+    Shape::Vec(dots.map(dot).to_vec())
 }
 pub(super) fn shine(paint: &Painter, board: Rect, t: f32) {
     let phase = 0.5 - 0.5 * (PI * t).cos();
@@ -796,6 +840,35 @@ pub(super) fn shine(paint: &Painter, board: Rect, t: f32) {
         ));
     }
 }
+/// The handle of a line. Pointed at, it turns into a clear drop and the line shows through it.
+pub(super) fn knob(paint: &Painter, at: Pos2, p: Palette, open: f32) {
+    if !lens::ready() {
+        paint.circle_filled(at, 5. + 2. * open, p.accent);
+        return;
+    }
+    let size = vec2(17. + 13. * open, 12. + 8. * open);
+    let r = Rect::from_center_size(at, size);
+    let glass = Glass {
+        radius: size.y * 0.5,
+        tint: p.accent,
+        tint_to: p.accent,
+        dye: 0.92 - 0.82 * open,
+        frost: 0.,
+        bezel: size.y * 0.5,
+        bend: size.y * 0.75,
+        shine: 1.5,
+        light: C::WHITE,
+        shadow: [0.34, 6., 2.],
+        hand: 0.,
+        above: true,
+        ..piece(r, p, Surface::Card)
+    };
+    paint.add(lens::glass(paint.ctx(), glass));
+}
+/// How round a cover is, by its size.
+pub(super) fn cover_round(size: Vec2) -> f32 {
+    (size.x.min(size.y) * 0.24).min(20.)
+}
 pub(super) fn artwork(ui: &mut Ui, size: Vec2, p: Palette, index: usize) {
     let (r, _) = ui.allocate_exact_size(size, Sense::hover());
     let a = ui.painter();
@@ -806,7 +879,7 @@ pub(super) fn artwork(ui: &mut Ui, size: Vec2, p: Palette, index: usize) {
     };
     a.add(gradient(
         r,
-        8.,
+        cover_round(size),
         mix(p.card, t, 0.26),
         p.sidebar,
         mix(p.deep, p.card, 0.42),
@@ -950,6 +1023,10 @@ fn lamp(a: &Painter, at: Pos2, radius: f32, c: C) {
     a.add(Shape::mesh(mesh));
 }
 pub(super) fn wallpaper(a: &Painter, r: Rect, p: Palette) {
+    if lens::ready() {
+        a.add(lens::wallpaper(r, p));
+        return;
+    }
     a.rect_filled(r, 0, p.bg);
     let size = r.width().max(r.height());
     for (x, y, k, n) in [

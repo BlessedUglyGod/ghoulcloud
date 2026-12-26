@@ -358,7 +358,7 @@ impl App {
             size,
         );
         ui.interact(r, ui.id().with("call"), Sense::click());
-        ui.painter().rect_filled(r, 18, mix(p.sidebar, p.card, 0.6));
+        surface(ui.painter(), r, p, Surface::Slab);
         zone(ui, r, "call", |ui| self.calls(ui, p));
     }
     fn common_queue(&mut self, ui: &mut egui::Ui, p: Palette, items: &[Item]) {

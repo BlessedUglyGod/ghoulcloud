@@ -37,6 +37,8 @@ mod icons;
 mod invite_link;
 #[path = "desktop/invites.rs"]
 mod invites;
+#[path = "desktop/lens.rs"]
+mod lens;
 #[path = "desktop/live.rs"]
 mod live;
 #[path = "desktop/local_library.rs"]
@@ -53,6 +55,9 @@ mod party;
 mod player;
 #[path = "desktop/profile_page.rs"]
 mod profile_page;
+#[cfg(feature = "puppet")]
+#[path = "desktop/puppet.rs"]
+mod puppet;
 #[path = "desktop/resume.rs"]
 mod resume;
 #[path = "desktop/settings.rs"]
@@ -147,6 +152,13 @@ impl App {
             (fresh, String::new())
         };
         fonts(&cc.egui_ctx);
+        if let Some(gl) = &cc.gl {
+            if !cfg!(feature = "puppet") || std::env::var_os("GHOULCLOUD_PUPPET_PLAIN").is_none() {
+                lens::start(gl);
+            }
+        }
+        #[cfg(feature = "puppet")]
+        puppet::listen(cc.egui_ctx.clone());
         let ctx = cc.egui_ctx.clone();
         let (joins, joined) = mpsc::channel::<String>();
         if let Some(code) = code {
@@ -265,6 +277,8 @@ pub fn run(resumed: bool, code: Option<String>) -> eframe::Result<()> {
             .with_active(!quiet)
             .with_maximized(large)
             .with_icon(native_icon()),
+        // On a desktop nobody sees, a swap would wait for the screen.
+        vsync: !cfg!(feature = "puppet"),
         ..Default::default()
     };
     eframe::run_native(

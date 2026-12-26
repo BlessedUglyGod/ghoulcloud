@@ -1,4 +1,4 @@
-# GhoulCloud 0.12.1 · Project map
+# GhoulCloud 0.13.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -32,7 +32,9 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/service.rs`, `src/desktop/service_win.rs` | Sign-in for everyone through the server: address, browser return, error words (pure, tested); the requests |
 | `src/desktop/credentials.rs` | Windows encryption of the sign-in, test profile, opening the browser |
 | `src/oauth.rs`, `src/desktop/oauth_win.rs` | The owner's own key on their own PC, only without `service.json` |
-| `src/desktop/glass.rs`, `icons.rs`, `motion.rs`, `theme.rs` | Glass, drawn icons, press, glow, paw prints, colors, Russian for worker messages |
+| `src/desktop/glass.rs`, `icons.rs`, `motion.rs`, `theme.rs` | What every piece of glass is like, drawn icons, press, paw prints, glass that flows from line to line, colors, Russian for worker messages |
+| `src/desktop/lens.rs`, `src/desktop/shaders/` | The glass itself on the graphics card: a copy of what is behind, its blur, the bent edge, paws, the wallpaper. `glass.rs` has a plain way for cards that cannot do it |
+| `src/desktop/puppet.rs` | Only with `--features puppet`: a script moves the pointer in the real window and photographs it |
 | `src/lib.rs` | Saved state, menu order, playlists |
 | `server/core.mjs` | The sign-in server: all rules, no platform code |
 | `server/together.mjs` | Common queue, clock, list of people |
@@ -47,6 +49,8 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 - Every change of the library goes through `App::save`. It also renews the cached lists.
 - Account likes live in memory only. They must not reach `library.json`.
 - While people listen together the server owns the queue and the clock. Buttons of the deck go through `Taker` in `player.rs`, never straight to the sound.
+- Glass shows what was painted before `lens::scene`. A piece that floats above other things has `above: true` and looks again.
+- `tools/ui-check` has no graphics card and checks the plain way. Look at the glass itself with `puppet`.
 - Redraws are requested, never constant. Check the idle test in `motion_check.rs` after touching motion.
 - User data: `%LOCALAPPDATA%\GhoulCloud`. Files `sc-app.dpapi` and `sc-account.dpapi` belong to one Windows user and are never packaged.
 - `service.json` (see `service.example.json`) next to the program holds the public server address. No secret may ever be added to it.
@@ -61,5 +65,6 @@ ghoulcloud.exe --stream-test report.txt    needs a signed-in user, plays nothing
 cargo test --lib --locked
 node --test server/server.test.mjs
 cargo run --release --locked --manifest-path tools/ui-check/Cargo.toml -- --self-check
+cargo build --release --features puppet    then GHOULCLOUD_PUPPET=FOLDER and commands in FOLDER/do.txt
 ghoulcloud.exe --self-test report.txt [files to decode]
 ```

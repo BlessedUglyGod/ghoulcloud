@@ -729,7 +729,7 @@ fn picture(url: Url) -> Result<eframe::egui::ColorImage, String> {
     use std::io::Read;
     let res = response_ok(
         client()?
-            .get(url)
+            .get(routed(url))
             .send()
             .map_err(|_| "Artwork unavailable".to_string())?,
         "Artwork",

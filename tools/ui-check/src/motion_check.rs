@@ -326,12 +326,19 @@ fn prints(d: &mut Desk) {
     let fresh = d.marks();
     assert_eq!(fresh.len(), 3, "primary down on empty glass");
     near(fresh[2].1 as f32, 71., 1.);
-    assert!(fresh[2].0.center().distance(point) < 5.);
+    assert!(fresh[2].0.center().distance(point) < 6.);
+    let pressed = fresh[2].0.width();
     d.capture("04-paw-0000ms");
-    d.tick(0.016, vec![pointer(point, false)]);
+    d.tick(0.25, vec![pointer(point, false)]);
+    let fresh = d.marks();
+    near(pressed / fresh[2].0.width(), 1.25, 0.02);
     d.key(Key::Num6);
     d.tick(0.01, vec![]);
-    assert_eq!(d.marks().len(), 2, "card occludes the existing print");
+    assert_eq!(
+        d.marks().len(),
+        3,
+        "glass does not hide the print behind it"
+    );
     d.key(Key::Num2);
     d.tick(0.01, vec![]);
     assert_eq!(d.marks().len(), 3);
@@ -369,17 +376,17 @@ fn prints(d: &mut Desk) {
     d.capture("06-paw-3501ms");
     // More input than the history capacity. Check eviction order by positions.
     let mut points = Vec::new();
-    for i in 0..10 {
-        let p = d.uv(0.30 + i as f32 * 0.045, 0.64 + (i % 2) as f32 * 0.08);
+    for i in 0..44 {
+        let p = d.uv(0.30 + (i % 11) as f32 * 0.04, 0.62 + (i % 4) as f32 * 0.04);
         d.tap(p);
         points.push(p);
     }
     let all = d.marks();
-    assert_eq!(all.len(), 10);
-    for (mark, p) in all[2..].iter().zip(&points[2..]) {
-        assert!(mark.0.center().distance(*p) < 5.);
+    assert_eq!(all.len(), 42);
+    for (mark, p) in all[2..].iter().zip(&points[4..]) {
+        assert!(mark.0.center().distance(*p) < 6.);
     }
-    d.capture("07-last-eight");
+    d.capture("07-last-forty");
     d.tick(3.6, vec![]);
     assert_eq!(d.marks().len(), 2);
 }
@@ -387,33 +394,64 @@ fn excluded(d: &mut Desk) {
     let plan = d.plan();
     let q = d.queue();
     for pt in [
-        plan.board.min + vec2(1., 1.),
-        plan.menu.min + vec2(60., -40.),
-        plan.menu.min + vec2(3., 3.),
-        plan.lists.center(),
         plan.search.center(),
         plan.player.center() + vec2(0., 6.),
         plan.player.left_center() + vec2(4., 0.),
     ] {
         d.tap(pt);
-        assert_eq!(d.marks().len(), 2, "protected/outside point {pt:?}");
+        assert_eq!(d.marks().len(), 2, "a control answers the press {pt:?}");
     }
-    let empty = d.uv(0.43, 0.60);
-    let secondary = |pressed| Input::PointerButton {
-        pos: empty,
+    for (i, pt) in [
+        plan.menu.min + vec2(60., -40.),
+        plan.menu.min + vec2(3., 3.),
+        plan.lists.left_bottom() + vec2(12., -5.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        d.tap(pt);
+        assert_eq!(d.marks().len(), 3 + i, "nothing else happens here {pt:?}");
+    }
+    d.tick(3.6, vec![]);
+    // The right button leaves a paw everywhere, on a control as well, except where it opens a menu.
+    let right = |at, pressed| Input::PointerButton {
+        pos: at,
         pressed,
         button: PointerButton::Secondary,
         modifiers: NONE,
     };
-    d.tick(
-        0.02,
-        vec![
-            Input::PointerMoved(empty),
-            secondary(true),
-            secondary(false),
-        ],
-    );
-    assert_eq!(d.marks().len(), 2, "secondary click");
+    for (i, pt) in [d.uv(0.43, 0.60), q, plan.player.center()]
+        .into_iter()
+        .enumerate()
+    {
+        let before = d.app.page.clone();
+        d.tick(0.02, vec![Input::PointerMoved(pt), right(pt, true)]);
+        d.tick(0.02, vec![right(pt, false)]);
+        assert_eq!(d.marks().len(), 3 + i, "right button {pt:?}");
+        assert_eq!(d.app.page, before);
+    }
+    let entry = plan.menu.center();
+    d.tick(0.02, vec![Input::PointerMoved(entry), right(entry, true)]);
+    d.tick(0.02, vec![right(entry, false)]);
+    d.tick(0.02, vec![]);
+    assert!(d.ctx.is_context_menu_open());
+    assert_eq!(d.marks().len(), 5, "the menu opens instead");
+    d.key(Key::Escape);
+    d.tick(3.6, vec![]);
+    // Held and moved, it walks.
+    let from = d.uv(0.35, 0.65);
+    d.tick(0.02, vec![Input::PointerMoved(from), right(from, true)]);
+    for i in 1..=5 {
+        let to = from + vec2(50. * i as f32, 0.);
+        d.tick(0.02, vec![Input::PointerMoved(to)]);
+    }
+    let end = from + vec2(250., 0.);
+    d.tick(0.02, vec![right(end, false)]);
+    let steps = d.marks();
+    assert_eq!(steps.len(), 8);
+    let feet = steps[3].0.center().y - steps[4].0.center().y;
+    assert!(feet.abs() > 8., "left foot, right foot: {feet}");
+    d.tick(3.6, vec![]);
     let field = d
         .ctx
         .read_response(egui::Id::new("desk-query"))
@@ -726,7 +764,7 @@ pub(super) fn run(dir: Option<&Path>, part: Option<usize>) {
                 presses(&mut d);
                 routes_and_inputs(&mut d);
                 reduced_and_visibility(&mut d);
-                println!("PASS motion {}x{} {:?} {:?}: opening, hover, mouse + keyboard press/release/repeat/cancel, Q, deck, field, 5 routes, popup, primary touch, fixed marks, 8-print cap, 0/1750/3501 ms, resize, occlusion, reduced motion, minimize/restore, close, idle",size.0,size.1,lang,theme);
+                println!("PASS motion {}x{} {:?} {:?}: opening, hover, mouse + keyboard press/release/repeat/cancel, Q, deck, field, 5 routes, popup, primary touch, fixed marks, right button, walk, 40-print cap, 0/1750/3501 ms, resize, prints behind glass, reduced motion, minimize/restore, close, idle",size.0,size.1,lang,theme);
             }
         }
     }

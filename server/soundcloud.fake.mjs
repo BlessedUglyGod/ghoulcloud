@@ -2,16 +2,46 @@
 // It keeps the rules that matter: PKCE, one-time codes, one-time refresh tokens, revocation.
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 
 const s256 = (s) => createHash('sha256').update(s).digest('base64url');
 export const SECRET = 'fixture-secret-value';
 const FRAME = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(413)]);
-export function soundcloud(people = { ann: 130, bob: 3 }) {
+// "demo" has tracks that look good in a picture of the window. All of them are made up.
+const DEMO = [['Night drive', 'Sample Artist'], ['Осенний свет', 'Пример артиста'], ['Slow signal', 'Nobody Real'], ['Paper boats', 'Sample Artist'],
+  ['Последний автобус', 'Пример артиста'], ['Glass garden', 'Made Up Band'], ['Северный ветер', 'Никого Нет'], ['Low tide', 'Nobody Real'],
+  ['Кот на крыше', 'Пример артиста'], ['Static bloom', 'Made Up Band'], ['Velvet static', 'Sample Artist'], ['Дым над рекой', 'Никого Нет']];
+/** A cover: two colors, a light and a few rings, as an uncomplicated PNG. */
+function cover(n) {
+  const side = 240;
+  const [a, b, c] = [[20 + (n * 53) % 90, 24 + (n * 31) % 70, 40 + (n * 71) % 120], [150 + (n * 37) % 100, 60 + (n * 83) % 150, 90 + (n * 29) % 160], [(n * 97) % side, (n * 41) % side]];
+  const rows = Buffer.alloc((side * 3 + 1) * side);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const far = Math.hypot(x - c[0], y - c[1]) / side;
+      const wave = 0.5 + 0.5 * Math.sin(far * (9 + n % 5 * 4) + Math.sin(x / 40 + n) * 1.5);
+      const t = Math.max(0, Math.min(1, 1.05 - far)) * (0.35 + 0.65 * wave);
+      for (let k = 0; k < 3; k++) rows[y * (side * 3 + 1) + 1 + x * 3 + k] = a[k] * 0.5 * (1 - t) + b[k] * t;
+    }
+  }
+  const crcs = Array.from({ length: 256 }, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xedb88320 ^ (i >>> 1) : i >>> 1; return i >>> 0; });
+  const part = (name, data) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const crc = Buffer.alloc(4); const size = Buffer.alloc(4);
+    crc.writeUInt32BE((body.reduce((v, x) => crcs[(v ^ x) & 255] ^ (v >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0);
+    size.writeUInt32BE(data.length);
+    return Buffer.concat([size, body, crc]);
+  };
+  const head = Buffer.alloc(13); head.writeUInt32BE(side, 0); head.writeUInt32BE(side, 4); head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', deflateSync(rows)), part('IEND', Buffer.alloc(0))]);
+}
+export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
   const world = { mode: 'ok', codes: new Map(), access: new Map(), refresh: new Map(), revoked: [], log: [], life: 3600 };
   const track = (who, i) => ({
     kind: 'track', urn: `soundcloud:tracks:${who}${i}`, title: `${who} liked track ${i}`, user: { username: 'Fixture artist' },
     duration: 60_000 + i * 1000, permalink_url: `https://soundcloud.com/fixture/${who}-${i}`, artwork_url: null,
     access: i % 40 === 7 ? 'preview' : i % 40 === 9 ? 'blocked' : 'playable',
+    ...(who === 'demo' ? { title: DEMO[i % 12][0], user: { username: DEMO[i % 12][1] }, duration: 95_000 + (i * 47 % 180) * 1000, artwork_url: `https://i1.sndcdn.com/cover-${i}-large.png` } : {}),
   });
   const grant = (who) => {
     const [a, r] = [`access-${who}-${randomBytes(9).toString('hex')}`, `refresh-${who}-${randomBytes(9).toString('hex')}`];
@@ -56,6 +86,8 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
     // Sound: silent frames of MPEG-1 Layer III, 3 seconds a piece. Media hosts get no token.
     const piece = /^\/piece\/\d+$/.test(url.pathname);
     if (piece) return res.writeHead(200).end(Buffer.concat(Array(115).fill(FRAME)));
+    const art = /^\/cover-(\d+)-\w+\.png$/.exec(url.pathname);
+    if (art) return res.writeHead(200, { 'content-type': 'image/png' }).end(cover(Number(art[1])));
     const list = /^\/playlist\/(\w+)\.m3u8$/.exec(url.pathname);
     if (list) {
       const count = Math.ceil((60 + Number(/\d*$/.exec(list[1])[0])) / 3);
@@ -88,7 +120,7 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
     const made = /^\/system-playlists\/(soundcloud:system-playlists:([\w-]+):(\w+)(?::(\d+))?)$/.exec(decodeURIComponent(url.pathname));
     const station = (urn, kind, of, no) => ({
       kind: 'system-playlist', urn, title: { 'new-for-you': 'Daily Drops', weekly: 'Weekly Wave', 'your-moods': `Your Mix ${no}` }[kind] ?? `${of} station`,
-      tracks: Array.from({ length: 12 }, (_, i) => ({ ...track(kind === 'track-stations' ? `${of}s` : 'similar', i + (Number(no) || 0) * 20), title: `${kind} ${no ?? ''} track ${i}` })).filter((t) => t.access === 'playable'),
+      tracks: who === 'demo' ? Array.from({ length: 12 }, (_, i) => track('demo', i + { 'new-for-you': 3, weekly: 14, 'your-moods': 20 + Number(no) * 5 }[kind])) : Array.from({ length: 12 }, (_, i) => ({ ...track(kind === 'track-stations' ? `${of}s` : 'similar', i + (Number(no) || 0) * 20), title: `${kind} ${no ?? ''} track ${i}` })).filter((t) => t.access === 'playable'),
     });
     if (made) {
       const [, urn, kind, of, no] = made;

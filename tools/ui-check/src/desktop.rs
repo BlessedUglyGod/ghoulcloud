@@ -71,6 +71,8 @@ mod glass;
 mod icons;
 #[path = "../../../src/desktop/invites.rs"]
 mod invites;
+#[path = "lens.rs"]
+mod lens;
 #[path = "../../../src/desktop/motion.rs"]
 mod motion;
 #[path = "../../../src/desktop/pages.rs"]

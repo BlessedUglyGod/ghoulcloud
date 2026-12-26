@@ -163,10 +163,13 @@ impl App {
                 let half = aspect / target * 0.5;
                 Rect::from_min_max(Pos2::new(0., 0.5 - half), Pos2::new(1., 0.5 + half))
             };
-            ui.painter().image(tex.id(), rect, uv, C::WHITE);
+            let picture = egui::epaint::RectShape::filled(rect, cover_round(size), C::WHITE);
+            ui.painter().add(picture.with_texture(tex.id(), uv));
+            motion::over(ui.painter(), rect, p);
             return;
         }
         artwork(ui, size, p, index);
+        motion::over(ui.painter(), ui.min_rect(), p);
     }
     pub(super) fn want_logo(&mut self) {
         if self.covers.contains_key(LOGO) || !self.cover_inflight.insert(LOGO.into()) {

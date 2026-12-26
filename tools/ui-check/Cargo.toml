@@ -1,8 +1,12 @@
 [package]
 name = "ghoul-desk-ui-check"
-version = "0.12.1"
+version = "0.13.0"
 edition = "2021"
 publish = false
+
+[features]
+# Only so that the shared files may ask for it.
+puppet = []
 
 [dependencies]
 ghoulcloud = { path = "../.." }
