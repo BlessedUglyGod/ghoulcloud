@@ -40,6 +40,7 @@ impl App {
         self.picks.clear();
         self.picks_at = None;
         self.liked_stations.clear();
+        self.liked_asked = false;
         self.send_plan();
     }
     /// The sign-in ended without the listener's wish. What they saved waits, out of sight.
@@ -194,14 +195,21 @@ impl App {
                 self.update = Some(result);
             }
             Event::Station(urn, result, session) => self.station_came(urn, result, session),
-            Event::Picks(picks, liked, session) => {
+            Event::LikedStations(liked, session) => {
+                self.busy.station = false;
+                if self.account.is_some() {
+                    self.account = Some(session);
+                    match liked {
+                        Ok(liked) => self.liked_stations = liked,
+                        Err(e) => self.status = words(l, &e),
+                    }
+                }
+            }
+            Event::Picks(picks, session) => {
                 self.busy.picks = false;
                 if self.account.is_some() {
                     self.account = Some(session);
                     self.picks = picks;
-                    if let Some(liked) = liked {
-                        self.liked_stations = liked;
-                    }
                 }
             }
             Event::StationLiked(urn, on, result, session) => {
@@ -337,6 +345,13 @@ impl eframe::App for App {
         }
         if !self.status.is_empty() {
             self.toast = (std::mem::take(&mut self.status), now + TOAST);
+        }
+        if ctx.input(|i| !i.events.is_empty()) && now - self.touched > 30. {
+            self.touched = now;
+            self.engine.touch();
+        }
+        if self.deck.playing && self.toast.1 == LASTS {
+            self.toast.1 = 0.;
         }
         if now >= self.toast.1 {
             self.toast.0.clear();

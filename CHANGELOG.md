@@ -2,6 +2,12 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.12.1 · 2026-12-26 · Fewer requests to SoundCloud
+SoundCloud allows a fixed number of starts and of like requests a day, for all listeners of this app together.
+- Similar tracks that follow by themselves stop after three hours in which nobody touched the app. The next track waits on pause, Play goes on. Your own lists play to their end as before.
+- Next pressed several times in a row loads only the track you stop at.
+- Likes come in pages twice as large, and liked stations are loaded only when a page shows them.
+
 ## 0.12.0 · 2026-12-26 · Endless music, black glass
 - Music goes on by itself. After a search result come the other results, and when a list runs out, the station of its last track, again and again. The app looks for more as soon as one track or none is left, also while the window is minimized. Not with files from the PC, not while a track repeats, and not in a session, where the common queue decides.
 - New look: black glass with grey on it, without frames and lines. It is the default now, also for everyone who never chose a color other than pink. Pink, blue and amber are still in Settings.

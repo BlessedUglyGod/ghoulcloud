@@ -459,10 +459,6 @@ impl App {
             });
         }
         if self.likes_from == 3 {
-            if self.picks_at.is_none() && !self.busy.picks {
-                self.picks_at = Some(ui.input(|i| i.time));
-                self.ask_picks();
-            }
             self.liked_stations_part(ui, p);
             return;
         }

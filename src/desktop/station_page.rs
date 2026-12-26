@@ -143,6 +143,7 @@ impl App {
             self.sign_in(ui, p, true);
             return;
         }
+        self.want_liked_stations();
         let known = self.stations.get(urn).cloned();
         if known.is_none() && !self.busy.station && self.station_trouble.is_empty() {
             self.ask_station(urn);
@@ -248,9 +249,20 @@ impl App {
         let all = self.picks.clone();
         self.station_tiles(ui, p, &all);
     }
+    fn want_liked_stations(&mut self) {
+        if !self.liked_asked && !self.busy.station {
+            self.liked_asked = true;
+            self.ask_liked_stations();
+        }
+    }
     /// Liked stations, a part of Favorites.
     pub(super) fn liked_stations_part(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
+        self.want_liked_stations();
+        if self.busy.station && self.liked_stations.is_empty() {
+            ui.spinner();
+            return;
+        }
         if self.liked_stations.is_empty() {
             pages::empty(
                 ui,

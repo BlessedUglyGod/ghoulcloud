@@ -9,8 +9,12 @@ use super::{
 use ghoulcloud::hls::Playlist;
 use rodio::{OutputStream, OutputStreamHandle, Sink};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -47,6 +51,8 @@ pub(super) enum Note {
     Skipped(Track, String),
     /// The list ran out: these follow, found for the track with this id.
     More(String, Vec<Track>),
+    /// Nobody touched the app for hours: the next track waits on pause.
+    Resting,
     /// Nothing is ahead any more.
     Ended,
     Sound(String),
@@ -85,6 +91,8 @@ enum Cmd {
     Similar(String, Result<Vec<Track>, String>),
     Next,
     Back,
+    /// Somebody is at the window.
+    Touch,
     Stop,
     Quit,
     /// From a loader thread: the stream it opened for this turn, and the list for the next jump.
@@ -197,6 +205,10 @@ impl Engine {
                     rx,
                     back,
                     turn: 0,
+                    newest: Arc::default(),
+                    fetched: None,
+                    touched: Instant::now(),
+                    found: HashSet::new(),
                     pulse: None,
                     list: None,
                     late: Duration::ZERO,
@@ -261,6 +273,9 @@ impl Engine {
     pub(super) fn stop(&self) {
         self.send(Cmd::Stop)
     }
+    pub(super) fn touch(&self) {
+        self.send(Cmd::Touch)
+    }
 }
 impl Drop for Engine {
     fn drop(&mut self) {
@@ -276,6 +291,12 @@ struct Worker {
     back: mpsc::Sender<Cmd>,
     /// Counts starts and jumps. An answer for an older turn is thrown away.
     turn: u64,
+    /// The same number for the loaders, and when the last one began.
+    newest: Arc<AtomicU64>,
+    fetched: Option<Instant>,
+    touched: Instant,
+    /// Tracks nobody asked for: they came as similar ones.
+    found: HashSet<String>,
     /// Only for streams: how the current one is doing, and its list of pieces.
     pulse: Option<Pulse>,
     list: Option<(String, Arc<Playlist>)>,
@@ -365,7 +386,15 @@ impl Worker {
         }
     }
     fn obey(&mut self, c: Cmd) {
+        use Cmd::{Back, Load, Next, Pause, Play, Seek, Touch, Volume};
+        if matches!(
+            c,
+            Load(_) | Play | Pause | Seek(_) | Volume(_) | Next | Back | Touch
+        ) {
+            self.touched = Instant::now();
+        }
         match c {
+            Cmd::Touch => {}
             Cmd::Load(t) => {
                 if let Err(e) = self.begin(t.clone(), Duration::ZERO, true) {
                     self.failed(t, e);
@@ -409,7 +438,7 @@ impl Worker {
             Cmd::Pause => {
                 if self.deck.loading && self.sink.is_none() {
                     // Changed their mind before the first sound.
-                    self.turn += 1;
+                    self.next_turn();
                     self.deck.loading = false;
                     self.tell();
                 }
@@ -492,6 +521,7 @@ impl Worker {
                 if !here || !self.endless || self.ahead.len() > 1 {
                     return;
                 }
+                self.found.extend(found.iter().map(|t| t.id.clone()));
                 self.ahead.extend(found.iter().cloned());
                 self.note(Note::More(seed, found));
                 // The last track came to its end while these were on their way.
@@ -528,7 +558,8 @@ impl Worker {
     /// One or no track is left: ask SoundCloud for similar ones, off this thread. Works without the
     /// window. The same track is asked about again only after a minute.
     fn look_for_more(&mut self) {
-        let Some(now) = self.deck.track.as_ref().filter(|_| self.endless) else {
+        let on = self.endless && self.touched.elapsed() < api::rest();
+        let Some(now) = self.deck.track.as_ref().filter(|_| on) else {
             return;
         };
         let seeds = ghoulcloud::flow::seeds(now, &self.ahead, &self.behind);
@@ -550,8 +581,12 @@ impl Worker {
         let _ = thread::Builder::new().name("similar".into()).spawn(work);
     }
     /// Let go of what sounds now, but keep the device open.
-    fn quiet(&mut self) {
+    fn next_turn(&mut self) {
         self.turn += 1;
+        self.newest.store(self.turn, Ordering::Release);
+    }
+    fn quiet(&mut self) {
+        self.next_turn();
         self.pulse = None;
         self.late = Duration::ZERO;
         self.paused_at = None;
@@ -576,7 +611,17 @@ impl Worker {
             .take()
             .filter(|(id, _)| *id == t.id)
             .map(|(_, l)| l);
+        let newest = self.newest.clone();
+        // Next pressed many times in a row: only the track they stop at is asked for.
+        let last = self.fetched.replace(Instant::now());
+        let hurry = known.is_none() && last.is_some_and(|t| t.elapsed().as_millis() < 900);
         let work = move || {
+            if hurry {
+                thread::sleep(Duration::from_millis(350));
+                if newest.load(Ordering::Acquire) != turn {
+                    return;
+                }
+            }
             let from = at.as_secs_f32();
             // Addresses of the pieces run out after a while: then ask for new ones, once.
             if let Some(l) = known {
@@ -703,6 +748,15 @@ impl Worker {
             }
         }
         self.bad = false;
+        let similar = |t: &Track| self.found.contains(&t.id);
+        if self.ahead.first().is_some_and(similar) && self.touched.elapsed() >= api::rest() {
+            let next = self.ahead.remove(0);
+            self.behind.extend(self.deck.track.take());
+            self.obey(Cmd::LoadAt(next.clone(), Duration::ZERO, false));
+            self.note(Note::Next(next));
+            self.note(Note::Resting);
+            return;
+        }
         self.go_on();
     }
     fn go_on(&mut self) {
@@ -879,6 +933,7 @@ pub fn self_test(report: &Path, extra: &[PathBuf]) -> Result<(), String> {
                 Note::Skipped(t, _) => format!("skip {}", t.title),
                 Note::Ended => "end".into(),
                 Note::More(..) => "more".into(),
+                Note::Resting => "rest".into(),
                 Note::Back(t) => t.title,
                 Note::Sound(s) => s,
             });

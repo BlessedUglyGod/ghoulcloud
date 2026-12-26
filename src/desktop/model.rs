@@ -79,10 +79,10 @@ enum Event {
         Result<ghoulcloud::catalog::Station, String>,
         api::Session,
     ),
-    /// Selections for this listener, and the stations they like, when those could be read.
-    Picks(
-        Vec<ghoulcloud::catalog::Station>,
-        Option<Vec<ghoulcloud::catalog::Station>>,
+    /// Selections for this listener.
+    Picks(Vec<ghoulcloud::catalog::Station>, api::Session),
+    LikedStations(
+        Result<Vec<ghoulcloud::catalog::Station>, String>,
         api::Session,
     ),
     StationLiked(String, bool, Result<(), String>, api::Session),
@@ -96,6 +96,8 @@ enum Event {
     /// An invitation was accepted in Discord: the code of the session.
     JoinRoom(String),
 }
+/// The end of a message that waits for the listener.
+const LASTS: f64 = 1e9;
 /// The place of SoundCloud's logo among the covers.
 const LOGO: &str = "soundcloud-logo";
 /// Separate requests do not block each other: likes may load while a search runs.
@@ -179,6 +181,8 @@ struct App {
     menu_drag: Option<(ghoulcloud::Nav, f32)>,
 
     status: String,
+    /// When somebody was last seen at the window.
+    touched: f64,
     toast: (String, f64),
     styled: Option<Palette>,
     invites: Option<ghoulcloud::service::Invites>,
@@ -198,6 +202,8 @@ struct App {
     picks: Vec<ghoulcloud::catalog::Station>,
     picks_at: Option<f64>,
     liked_stations: Vec<ghoulcloud::catalog::Station>,
+    /// They are asked for once, when the first page needs them.
+    liked_asked: bool,
     shelf: ghoulcloud::catalog::Shelf,
     /// Where "Back" leads from a profile.
     back: Vec<Page>,
@@ -270,6 +276,7 @@ impl App {
             menu_edit: false,
             menu_drag: None,
             status: String::new(),
+            touched: 0.,
             toast: (String::new(), 0.),
             styled: None,
             invites: None,
@@ -288,6 +295,7 @@ impl App {
             picks: vec![],
             picks_at: None,
             liked_stations: vec![],
+            liked_asked: false,
             shelf: Default::default(),
             back: vec![],
             trace: Arc::default(),

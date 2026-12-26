@@ -42,6 +42,13 @@ fn test_origin() -> Option<Url> {
     let u = Url::parse(&std::env::var("GHOULCLOUD_TEST_API").ok()?).ok()?;
     (u.scheme() == "http" && u.host_str() == Some("127.0.0.1")).then_some(u)
 }
+/// After this long without a touch similar tracks stop following. SoundCloud counts the starts of
+/// all listeners together, and a sleeping one hears none of them.
+pub fn rest() -> Duration {
+    let test =
+        other_profile().and_then(|_| std::env::var("GHOULCLOUD_TEST_REST").ok()?.parse().ok());
+    Duration::from_secs(test.unwrap_or(3 * 3600))
+}
 /// Addresses are checked as SoundCloud's own first. Only then may a test send them elsewhere.
 fn routed(url: Url) -> Url {
     match test_origin().and_then(|o| o.join(&url[url::Position::BeforePath..]).ok()) {
@@ -314,9 +321,10 @@ impl Session {
     pub fn account_data(&mut self) -> Result<AccountData, String> {
         let me: ProviderUser = decode_json(self.get(api_endpoint("/me"), "/me")?, "Profile")?;
         let mut likes_url = api_endpoint("/me/likes/tracks");
+        // Every page counts against a daily number for all listeners, so take the largest.
         likes_url
             .query_pairs_mut()
-            .append_pair("limit", "100")
+            .append_pair("limit", "200")
             .append_pair("access", "playable")
             .append_pair("linked_partitioning", "true");
         let likes = self.account_likes_page(likes_url)?;
@@ -450,7 +458,7 @@ impl Session {
                 let mut u = api_endpoint(&format!("/users/{urn}/{}", shelf.path()));
                 {
                     let mut q = u.query_pairs_mut();
-                    q.append_pair("limit", "50");
+                    q.append_pair("limit", if shelf == Likes { "200" } else { "50" });
                     q.append_pair("linked_partitioning", "true");
                     if matches!(shelf, Tracks | Likes) {
                         q.append_pair("access", "playable");

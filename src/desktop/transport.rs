@@ -241,6 +241,14 @@ impl App {
                     self.flow.extend(&seed, &ids);
                     moved = true;
                 }
+                Note::Resting => {
+                    let text = tr(
+                        self.state.lang,
+                        "Nobody touched the app for three hours, so the music paused. Press Play to go on.",
+                        "Три часа никто не трогал приложение, и музыка встала на паузу. Нажми «Играть», чтобы продолжить.",
+                    );
+                    self.toast = (text.into(), LASTS);
+                }
                 Note::Ended => {}
                 Note::Sound(why) => self.status = words(self.state.lang, &why),
             }

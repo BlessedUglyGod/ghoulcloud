@@ -120,6 +120,7 @@ enum Note {
     Back(Track),
     Skipped(Track, String),
     More(String, Vec<Track>),
+    Resting,
     Ended,
     Sound(String),
 }
@@ -162,6 +163,7 @@ impl Engine {
         self.did(format!("seek {}", to.as_secs()));
         self.deck.borrow_mut().at = to;
     }
+    fn touch(&self) {}
     fn volume(&self, v: f32) {
         self.did(format!("volume {:.0}", v * 100.));
     }
@@ -242,6 +244,7 @@ impl App {
         self.busy.station = true;
         self.engine.did(format!("station {urn}"));
     }
+    fn ask_liked_stations(&mut self) {}
     fn ask_picks(&mut self) {
         self.engine.did("picks");
     }

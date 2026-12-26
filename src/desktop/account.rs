@@ -207,8 +207,13 @@ impl App {
         };
         self.busy.picks = self.with_session(move |mut s| {
             let picks = s.picks(&me);
-            let liked = s.liked_stations().ok();
-            Event::Picks(picks, liked, s)
+            Event::Picks(picks, s)
+        });
+    }
+    pub(super) fn ask_liked_stations(&mut self) {
+        self.busy.station = self.with_session(move |mut s| {
+            let liked = s.liked_stations();
+            Event::LikedStations(liked, s)
         });
     }
     pub(super) fn like_station(&mut self, urn: &str, on: bool) {
