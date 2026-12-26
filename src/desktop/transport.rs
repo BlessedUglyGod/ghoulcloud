@@ -229,6 +229,18 @@ impl App {
                     );
                     moved = true;
                 }
+                Note::More(seed, tracks) => {
+                    self.state.meet(&tracks);
+                    let ids: Vec<String> = tracks.into_iter().map(|t| t.id).collect();
+                    let queued = self.state.queue.contains(&seed);
+                    let seed = if queued {
+                        self.flow.now().unwrap_or(&seed).to_owned()
+                    } else {
+                        seed
+                    };
+                    self.flow.extend(&seed, &ids);
+                    moved = true;
+                }
                 Note::Ended => {}
                 Note::Sound(why) => self.status = words(self.state.lang, &why),
             }

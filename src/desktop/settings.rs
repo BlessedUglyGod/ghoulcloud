@@ -327,13 +327,22 @@ impl App {
         panel(ui, p, |ui| {
             label(ui, tr(l, "Appearance", "Вид"), 20., p.text);
             line(ui, p, tr(l, "Glass", "Стекло"), |ui| {
+                let own = self.state.paint.on;
+                let black = self.state.black();
+                if button(ui, tr(l, "Black", "Чёрное"), p, black && !own).clicked() {
+                    self.state.black = Some(true);
+                    self.state.paint.on = false;
+                    self.save();
+                }
                 for (t, n) in [
                     (Theme::Blue, tr(l, "Blue", "Синее")),
                     (Theme::Pink, tr(l, "Pink", "Розовое")),
                     (Theme::Amber, tr(l, "Amber", "Янтарь")),
                 ] {
-                    if button(ui, n, p, self.state.theme == t && !self.state.paint.on).clicked() {
+                    let on = self.state.theme == t && !black && !own;
+                    if button(ui, n, p, on).clicked() {
                         self.state.theme = t;
+                        self.state.black = Some(false);
                         self.state.paint.on = false;
                         self.save();
                     }
@@ -419,7 +428,7 @@ impl App {
         let mut next = self.state.paint;
         let rainbow = next.motion == Motion::Rainbow;
         if !rainbow {
-            line(ui, p, tr(l, "Colors", "Цвета"), |ui| {
+            line(ui, p, tr(l, "Accent", "Акцент"), |ui| {
                 ui.spacing_mut().interact_size = egui::vec2(54., 35.);
                 egui::color_picker::color_edit_button_srgb(ui, &mut next.a);
                 if next.two {
@@ -450,6 +459,30 @@ impl App {
                 }
             }
         });
+        // Every other color follows from these, until it is set by hand.
+        let shown = next.glass(ui.input(|i| i.time), self.state.reduced_motion);
+        for (own, i, n) in [
+            (&mut next.ground, 0, tr(l, "Background", "Фон")),
+            (&mut next.panel, 2, tr(l, "Panels", "Панели")),
+            (&mut next.words, 5, tr(l, "Text", "Текст")),
+            (&mut next.faint, 6, tr(l, "Small text", "Мелкий текст")),
+            (&mut next.paws, 11, tr(l, "Paws", "Лапы")),
+        ] {
+            line(ui, p, n, |ui| {
+                ui.spacing_mut().interact_size = egui::vec2(54., 35.);
+                let mut c = own.unwrap_or(shown[i]);
+                if egui::color_picker::color_edit_button_srgb(ui, &mut c).changed() {
+                    *own = Some(c);
+                }
+                if own.is_none() {
+                    let text = tr(l, "Matches by itself", "Подбирается сам");
+                    label(ui, text, 14., p.soft);
+                } else if button(ui, tr(l, "Automatic", "Сам подбери"), p, false).clicked()
+                {
+                    *own = None;
+                }
+            });
+        }
         if next != self.state.paint {
             self.state.paint = next;
             self.dirty = true;

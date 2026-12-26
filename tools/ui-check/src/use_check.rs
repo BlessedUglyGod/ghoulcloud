@@ -537,7 +537,7 @@ fn colors(d: &mut Desk) {
     press(d, "My own", "Свой цвет");
     assert!(d.app.state.paint.on);
     press(d, "Gradient", "Градиент");
-    assert!(!d.app.state.paint.two);
+    assert!(d.app.state.paint.two);
     d.idle();
     press(d, "RGB", "RGB");
     assert_eq!(d.app.state.paint.motion, Motion::Rainbow);
@@ -555,7 +555,9 @@ fn colors(d: &mut Desk) {
     press(d, "Off", "Нет");
     d.idle();
     press(d, "Blue", "Синее");
-    assert!(!d.app.state.paint.on && d.app.state.theme == Theme::Blue);
+    assert!(!d.app.state.paint.on && !d.app.state.black() && d.app.state.theme == Theme::Blue);
+    press(d, "Black", "Чёрное");
+    assert!(d.app.state.black() && d.app.state.theme == Theme::Blue);
 }
 fn discord_question(d: &mut Desk) {
     let l = d.app.state.lang;

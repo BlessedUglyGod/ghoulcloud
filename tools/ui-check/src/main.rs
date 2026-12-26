@@ -34,12 +34,8 @@ fn main() {
         desktop::check_motion(Some(std::path::Path::new(dir)), None);
         return;
     }
-    if a.get(1).map(String::as_str) == Some("icon") {
-        desktop::render_icon(std::path::Path::new(a.get(2).expect("output file")));
-        return;
-    }
     if a.len() < 3 {
-        eprintln!("Use: ghoul-desk-ui-check PAGE OUTPUT.png [WIDTH HEIGHT pink|blue|amber en|ru [empty|library|full]]");
+        eprintln!("Use: ghoul-desk-ui-check PAGE OUTPUT.png [WIDTH HEIGHT black|pink|blue|amber en|ru [empty|library|full]]");
         std::process::exit(2);
     }
     let w = a.get(3).and_then(|n| n.parse().ok()).unwrap_or(1280u32);
@@ -53,7 +49,7 @@ fn main() {
         std::path::Path::new(&a[2]),
         w,
         h,
-        a.get(5).map(String::as_str).unwrap_or("pink"),
+        a.get(5).map(String::as_str).unwrap_or("black"),
         a.get(6).map(String::as_str).unwrap_or("en"),
         a.get(7).map(String::as_str).unwrap_or("empty"),
     );

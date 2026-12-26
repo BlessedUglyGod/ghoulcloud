@@ -696,11 +696,7 @@ impl App {
             }
             let resp = interact(ui, r, ("queue-row", i), &t.title);
             let feedback = motion::alive(&resp, true, None);
-            ui.painter().rect_filled(
-                r,
-                13,
-                mix(mix(p.card, p.rim, 0.1), p.rim, feedback.light * 0.3),
-            );
+            row_face(ui.painter(), r, p, feedback.light, false);
             if resp.has_focus() {
                 focus_ring(ui.painter(), r.shrink(2.), p);
             }

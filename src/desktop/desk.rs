@@ -39,10 +39,9 @@ pub(super) struct Plan {
 }
 impl Plan {
     pub(super) fn new(view: Rect, deck_in_use: bool) -> Self {
-        let pad = if view.width() < 1000. { 9. } else { 16. };
         let size = vec2(
-            (view.width() - pad * 2.).clamp(560., 1900.),
-            (view.height() - pad * 2.).clamp(420., 1200.),
+            view.width().clamp(560., 1930.),
+            view.height().clamp(420., 1230.),
         );
         let board = Rect::from_center_size(view.center(), size);
         let narrow = size.x < 1000.;
@@ -190,7 +189,7 @@ impl App {
         s.visuals = egui::Visuals::dark();
         s.visuals.panel_fill = p.bg;
         s.visuals.window_fill = mix(p.sidebar, p.card, 0.5);
-        s.visuals.window_stroke = Stroke::new(1_f32, alpha(p.rim, 190));
+        s.visuals.window_stroke = Stroke::NONE;
         s.visuals.menu_corner_radius = 14.into();
         for w in [
             &mut s.visuals.widgets.inactive,
@@ -205,7 +204,7 @@ impl App {
         s.visuals.faint_bg_color = p.card;
         s.visuals.widgets.inactive.bg_fill = p.card;
         s.visuals.widgets.inactive.weak_bg_fill = mix(p.card, p.rim, 0.22);
-        s.visuals.widgets.inactive.bg_stroke = Stroke::new(1_f32, mix(p.card, p.rim, 0.61));
+        s.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
         s.visuals.widgets.hovered.bg_fill = p.deep;
         s.visuals.widgets.active.bg_fill = p.rim;
         s.visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, p.text);
@@ -241,7 +240,6 @@ impl App {
                 let mut backdrop = ui.painter().clone();
                 backdrop.set_clip_rect(back);
                 wallpaper(&backdrop, back, p);
-                surface(ui.painter(), plan.board, p, Surface::Board);
                 let doodles = ui.painter().add(egui::Shape::Noop);
                 self.masthead(ui, &plan, p);
                 self.menu(ui, &plan, p);

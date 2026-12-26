@@ -66,16 +66,9 @@ pub(super) fn fonts(ctx: &egui::Context) {
 }
 // Clip the convex rounded outline at each light stop. Every triangle stays within one
 // linear color ramp, even on wide cards where a center fan would smear the middle stop.
+/// Always 44 points, so that rings of two outlines fit together, however thin the shape is.
 fn outline(r: Rect, radius: f32) -> Vec<Pos2> {
     let rad = radius.min(r.width().min(r.height()) * 0.5).max(0.);
-    if rad < 0.01 {
-        return vec![
-            r.left_top(),
-            r.right_top(),
-            r.right_bottom(),
-            r.left_bottom(),
-        ];
-    }
     let mut points = Vec::with_capacity(44);
     for (center, start) in [
         (r.right_top() + vec2(-rad, rad), -FRAC_PI_2),
@@ -123,7 +116,10 @@ fn light_axis(angle: f32) -> Vec2 {
     vec2(x, y)
 }
 fn material(r: Rect, radius: f32, angle: f32, stops: &[(f32, C)]) -> Shape {
-    let edge = outline(r, radius);
+    // Half a point inwards: the other half is a ring that fades out, so round edges are smooth.
+    let soft = radius >= 1.;
+    let inset = if soft { 0.5 } else { 0. };
+    let edge = outline(r.shrink(inset), radius - inset);
     let axis = light_axis(angle);
     let at = |p: Pos2| (p - r.min).dot(axis) / r.size().dot(axis).max(0.01);
     let mut mesh = egui::Mesh::default();
@@ -139,35 +135,63 @@ fn material(r: Rect, radius: f32, angle: f32, stops: &[(f32, C)]) -> Shape {
             mesh.add_triangle(base, base + i - 1, base + i);
         }
     }
+    if soft {
+        let tint = |p: Pos2| {
+            let t = at(p);
+            let pair = stops.windows(2).find(|s| t <= s[1].0);
+            let [(lo, a), (hi, b)] = pair.map_or([stops[stops.len() - 1]; 2], |s| [s[0], s[1]]);
+            blend(a, b, (t - lo) / (hi - lo).max(0.001))
+        };
+        let base = mesh.vertices.len() as u32;
+        let n = edge.len() as u32;
+        for (i, o) in edge.iter().zip(outline(r.expand(0.5), radius + 0.5)) {
+            mesh.colored_vertex(*i, tint(*i));
+            mesh.colored_vertex(o, C::TRANSPARENT);
+        }
+        for i in 0..n {
+            let (a, b) = (base + i * 2, base + (i + 1) % n * 2);
+            mesh.add_triangle(a, b, a + 1);
+            mesh.add_triangle(a + 1, b, b + 1);
+        }
+    }
     Shape::mesh(mesh)
 }
 fn gradient(r: Rect, radius: f32, a: C, b: C, c: C) -> Shape {
     material(r, radius, 75., &[(0., a), (0.46, b), (1., c)])
 }
-fn rim(r: Rect, radius: f32, width: f32, p: Palette) -> Shape {
+/// Thick glass gathers light at its edge: a soft band that fades inwards, brightest towards the
+/// light and opposite to it. There is no line anywhere.
+fn lens(r: Rect, radius: f32, width: f32, color: C, strength: f32) -> Shape {
+    let width = width.min(r.width().min(r.height()) * 0.5);
     let outer = outline(r, radius);
-    let inner = outline(r.shrink(width), radius - width);
-    let axis = light_axis(50.);
     let mut mesh = egui::Mesh::default();
-    for (&a, &b) in outer.iter().zip(&inner) {
-        let t = ((a - r.min).dot(axis) / r.size().dot(axis)).clamp(0., 1.);
-        let color = if t < 0.5 {
-            mix(p.soft, p.rim, t * 2.)
+    let sun = vec2(-0.45, -0.89);
+    // Up within one point at the very edge, then a round fade.
+    let steps = [(-0.5, 0.), (0.5, 1.), (width * 0.35, 0.4), (width, 0.)];
+    let rings = steps.map(|(d, _)| outline(r.shrink(d), radius - d));
+    for (i, o) in outer.iter().enumerate() {
+        let corner = r
+            .shrink(radius.min(r.width().min(r.height()) * 0.5))
+            .clamp(*o);
+        let side = (*o - corner).normalized().dot(sun);
+        let lit = if side > 0. {
+            side.powi(2)
         } else {
-            mix(p.rim, p.accent, t * 2. - 1.)
+            0.55 * side.powi(4)
         };
-        let stops = [(0., 0.75), (0.3, 0.4), (0.5, 0.65), (0.75, 0.4), (1., 0.74)];
-        let v = stops.windows(2).find(|s| t <= s[1].0).unwrap();
-        let opacity = egui::lerp(v[0].1..=v[1].1, (t - v[0].0) / (v[1].0 - v[0].0));
-        let c = alpha(color, (opacity * 255.) as u8);
-        mesh.colored_vertex(a, c);
-        mesh.colored_vertex(b, c);
+        for (ring, (_, fade)) in rings.iter().zip(steps) {
+            let a = strength * fade * (0.12 + 0.88 * lit);
+            mesh.colored_vertex(ring[i], alpha(color, (a * 255.) as u8));
+        }
     }
-    let len = mesh.vertices.len() as u32;
-    for i in (0..len).step_by(2) {
-        let j = (i + 2) % len;
-        mesh.add_triangle(i, j, i + 1);
-        mesh.add_triangle(i + 1, j, j + 1);
+    let (n, row) = (outer.len() as u32, steps.len() as u32);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        for k in 0..row - 1 {
+            let (a, b) = (i * row + k, j * row + k);
+            mesh.add_triangle(a, b, a + 1);
+            mesh.add_triangle(a + 1, b, b + 1);
+        }
     }
     Shape::mesh(mesh)
 }
@@ -183,92 +207,48 @@ fn shadow(r: Rect, radius: f32, color: C, blur: u8, y: i8, spread: u8) -> Shape 
 }
 #[derive(Clone, Copy)]
 pub(super) enum Surface {
-    Board,
     Card,
+    /// Floats above the rest: the player and messages.
     Slab,
+    /// A hollow to type into.
     Inset,
 }
 fn surface_shapes(r: Rect, p: Palette, s: Surface) -> Vec<Shape> {
-    let lift = mix(p.card, p.rim, 0.27);
-    let (rad, width, fill, depth) = match s {
-        Surface::Board => (
-            30.,
-            2.,
-            material(
-                r,
-                30.,
-                68.,
-                &[
-                    (0., alpha(C::from_rgb(14, 13, 21), 240)),
-                    (0.42, alpha(p.card, 219)),
-                    (1., alpha(p.deep, 214)),
-                ],
-            ),
-            Some((40, 16, 115)),
-        ),
-        Surface::Card => (
-            21.,
-            1.3,
-            material(
-                r,
-                21.,
-                75.,
-                &[(0., alpha(lift, 179)), (1., alpha(p.card, 97))],
-            ),
-            Some((12, 4, 41)),
-        ),
-        Surface::Slab => (
-            18.,
-            1.5,
-            material(
-                r,
-                18.,
-                68.,
-                &[
-                    (0., alpha(C::from_rgb(14, 13, 21), 230)),
-                    (0.42, alpha(p.card, 221)),
-                    (1., alpha(p.deep, 209)),
-                ],
-            ),
-            Some((16, 6, 97)),
-        ),
-        Surface::Inset => (
-            13.,
-            0.,
-            Shape::rect_filled(r, 13, alpha(p.sidebar, 224)),
-            None,
-        ),
+    let (rad, body, depth, edge) = match s {
+        Surface::Card => (24., 150, (22, 8, 60), 0.09),
+        Surface::Slab => (28., 214, (30, 10, 110), 0.16),
+        Surface::Inset => {
+            let deep = mix(p.sidebar, p.bg, 0.4);
+            let fill = Shape::rect_filled(r, r.height().min(42.) * 0.5, alpha(deep, 205));
+            return vec![fill];
+        }
     };
-    let mut shapes = Vec::with_capacity(4);
-    if let Some((blur, y, a)) = depth {
-        shapes.push(shadow(r, rad, alpha(p.bg, a), blur, y, 0));
-    }
-    shapes.push(fill);
-    if width > 0. {
-        shapes.push(rim(r, rad, width, p));
-    } else {
-        shapes.push(Shape::rect_stroke(
-            r,
-            13,
-            Stroke::new(1_f32, alpha(p.rim, 90)),
-            egui::StrokeKind::Inside,
-        ));
-        let inside = r.shrink2(vec2(2., 1.));
-        shapes.push(Shape::line_segment(
-            [
-                pos2(inside.left() + 11., inside.top() + 1.),
-                pos2(inside.right() - 11., inside.top() + 1.),
-            ],
-            Stroke::new(1_f32, alpha(p.bg, 72)),
-        ));
-    }
-    shapes
+    let (blur, y, dark) = depth;
+    let stops = [
+        (0., alpha(mix(p.card, p.soft, 0.13), body)),
+        (0.4, alpha(p.card, body)),
+        (1., alpha(mix(p.card, p.deep, 0.6), body)),
+    ];
+    vec![
+        shadow(r, rad, alpha(mix(p.bg, C::BLACK, 0.5), dark), blur, y, 0),
+        material(r, rad, 80., &stops),
+        lens(r, rad, 22., mix(p.soft, p.text, 0.6), edge),
+    ]
 }
 pub(super) fn surface(paint: &Painter, r: Rect, p: Palette, s: Surface) {
-    if !matches!(s, Surface::Board) {
-        motion::block(paint, r);
-    }
+    motion::block(paint, r);
     paint.add(Shape::Vec(surface_shapes(r, p, s)));
+}
+/// What lies under a line of a list: nothing, until it is pointed at or plays.
+pub(super) fn row_face(paint: &Painter, r: Rect, p: Palette, light: f32, on: bool) {
+    motion::block(paint, r);
+    let glass = if on { 34. } else { 0. } + light * 22.;
+    if glass > 0.1 {
+        paint.rect_filled(r, 16, alpha(p.soft, glass as u8));
+    }
+    if on {
+        paint.add(lens(r, 16., 10., p.text, 0.12));
+    }
 }
 pub(super) fn panel(ui: &mut Ui, p: Palette, content: impl FnOnce(&mut Ui)) {
     let idx = ui.painter().add(Shape::Noop);
@@ -344,38 +324,16 @@ pub(super) fn label(ui: &mut Ui, s: impl Into<String>, size: f32, color: C) {
     ui.label(R::new(s).font(font(size, w)).color(color));
 }
 pub(super) fn key(paint: &Painter, r: Rect, p: Palette, txt: &str, active: bool) {
-    let radius = (r.height() * 0.32).floor();
-    paint.add(shadow(r, radius, alpha(p.bg, 71), 4, 2, 0));
-    let lift = mix(p.card, p.rim, 0.27);
-    paint.add(material(
-        r,
-        radius,
-        90.,
-        &[
-            (0., lift),
-            (
-                1.,
-                if active {
-                    mix(p.card, p.hot, 0.25)
-                } else {
-                    alpha(p.card, 179)
-                },
-            ),
-        ],
-    ));
-    paint.rect_stroke(
-        r,
-        radius as u8,
-        Stroke::new(0.75_f32, alpha(p.soft, 68)),
-        egui::StrokeKind::Inside,
-    );
+    let radius = (r.height() * 0.36).floor();
+    let ink = if active { p.on } else { p.soft };
+    paint.rect_filled(r, radius, alpha(ink, 28));
     fit(
         paint,
         r,
         txt,
-        (r.height() * 0.58).floor(),
-        700,
-        p.text,
+        (r.height() * 0.56).floor(),
+        600,
+        ink,
         Align2::CENTER_CENTER,
     );
 }
@@ -386,43 +344,31 @@ pub(super) fn halo(paint: &Painter, r: Rect, rad: f32, p: Palette, t: f32) {
 }
 pub(super) fn pill_face(paint: &Painter, r: Rect, rad: f32, p: Palette, active: bool, light: f32) {
     if active {
-        paint.add(shadow(r, rad, alpha(p.glow, 116), 15, 5, 0));
-    } else {
-        paint.add(shadow(r, rad, alpha(p.bg, 51), 8, 3, 0));
+        paint.add(shadow(r, rad, alpha(p.glow, 54), 14, 4, 0));
     }
     halo(paint, r, rad, p, light);
-    let lift = mix(p.card, p.rim, 0.27);
-    let (a, b) = if active {
-        (p.accent, p.hot)
+    let stops = if active {
+        [
+            (0., mix(p.accent, C::WHITE, 0.16)),
+            (0.3, p.accent),
+            (1., p.hot),
+        ]
     } else {
-        (mix(lift, p.soft, 0.08), mix(p.card, p.deep, 0.12))
+        [
+            (0., alpha(mix(p.card, p.soft, 0.36), 190)),
+            (0.4, alpha(mix(p.card, p.soft, 0.22), 180)),
+            (1., alpha(mix(p.card, p.soft, 0.15), 180)),
+        ]
     };
-    paint.add(material(
+    paint.add(material(r, rad, if active { p.tilt } else { 90. }, &stops));
+    let shine = if active { C::WHITE } else { p.text };
+    paint.add(lens(
         r,
         rad,
-        if active { p.tilt } else { 90. },
-        &[
-            (0., mix(a, C::WHITE, if active { 0.3 } else { 0.13 })),
-            (0.12, a),
-            (1., b),
-        ],
+        r.height() * 0.4,
+        shine,
+        if active { 0.36 } else { 0.2 },
     ));
-    paint.rect_stroke(
-        r,
-        rad as u8,
-        Stroke::new(0.8_f32, alpha(if active { p.accent } else { p.rim }, 115)),
-        egui::StrokeKind::Inside,
-    );
-    if r.width() > 32. {
-        let l = rad.min(r.width() * 0.32);
-        paint.line_segment(
-            [
-                pos2(r.left() + l, r.top() + 1.35),
-                pos2(r.right() - l, r.top() + 1.35),
-            ],
-            Stroke::new(0.65_f32, alpha(C::WHITE, if active { 155 } else { 56 })),
-        );
-    }
 }
 pub(super) struct GlassButton {
     response: egui::Response,
@@ -633,9 +579,9 @@ pub(super) fn switch(ui: &mut Ui, id: &str, name: &str, on: bool, p: Palette) ->
         pill_face(ui.painter(), r, 17.5, p, false, feedback.light);
         let track = Rect::from_center_size(pos2(r.right() - 26., r.center().y), vec2(37., 21.));
         let (a, b) = if on {
-            (C::from_rgb(47, 191, 124), C::from_rgb(91, 227, 164))
+            (p.hot, p.accent)
         } else {
-            (mix(p.card, p.soft, 0.55), mix(p.card, p.soft, 0.4))
+            (mix(p.card, p.bg, 0.6), mix(p.card, p.bg, 0.4))
         };
         ui.painter()
             .add(material(track, 10.5, 90., &[(0., a), (1., b)]));
@@ -646,7 +592,8 @@ pub(super) fn switch(ui: &mut Ui, id: &str, name: &str, on: bool, p: Palette) ->
         };
         let knob = Rect::from_center_size(pos2(cx, track.center().y), vec2(19., 17.));
         ui.painter().add(shadow(knob, 9., alpha(p.bg, 90), 4, 2, 0));
-        ui.painter().rect_filled(knob, 9, C::WHITE);
+        ui.painter()
+            .rect_filled(knob, 9, if on { p.on } else { p.soft });
         fit(
             ui.painter(),
             Rect::from_min_max(r.min + vec2(12., 0.), pos2(track.left() - 5., r.bottom())),
@@ -742,12 +689,7 @@ pub(super) fn field_with(
         ui.ctx().request_repaint();
     }
     if response.has_focus() {
-        ui.painter().rect_stroke(
-            r,
-            13,
-            Stroke::new(1.2_f32, p.accent),
-            egui::StrokeKind::Inside,
-        );
+        ui.painter().add(lens(r, 19., 9., p.accent, 0.55));
     }
     response
 }
@@ -982,26 +924,40 @@ pub(super) fn cassette(a: &Painter, r: Rect, p: Palette) {
         mix(p.soft, C::WHITE, 0.25),
     );
 }
+/// A soft light far behind the glass.
+fn lamp(a: &Painter, at: Pos2, radius: f32, c: C) {
+    const RINGS: u32 = 10;
+    const PARTS: u32 = 48;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(at, c);
+    for i in 1..=RINGS {
+        let t = i as f32 / RINGS as f32;
+        let c = c.gamma_multiply((1. - t * t).powi(2));
+        for j in 0..PARTS {
+            let v = TAU * j as f32 / PARTS as f32;
+            mesh.colored_vertex(at + vec2(v.cos(), v.sin()) * radius * t, c);
+        }
+    }
+    for j in 0..PARTS {
+        let k = (j + 1) % PARTS;
+        mesh.add_triangle(0, 1 + j, 1 + k);
+        for i in 0..RINGS - 1 {
+            let (x, y) = (1 + i * PARTS, 1 + (i + 1) * PARTS);
+            mesh.add_triangle(x + j, y + j, y + k);
+            mesh.add_triangle(x + j, y + k, x + k);
+        }
+    }
+    a.add(Shape::mesh(mesh));
+}
 pub(super) fn wallpaper(a: &Painter, r: Rect, p: Palette) {
-    a.add(gradient(
-        r,
-        0.,
-        mix(p.bg, p.card, 0.42),
-        p.bg,
-        mix(p.bg, p.deep, 0.48),
-    ));
-    let pts = |i: usize, w: f32| {
-        let x = (i as f32) * w / 24.;
-        let y = (i as f32 * 0.97).sin() * 0.26
-            + (i as f32 * 1.89).cos() * 0.16
-            + (i as f32 * 0.33).sin() * 0.3;
-        pos2(r.left() + x, r.bottom() - 45. - y * 23.)
-    };
-    for n in 0..4 {
-        let v: Vec<_> = (0..=24)
-            .map(|i| pts(i, r.width()) + vec2(0., n as f32 * 6.))
-            .collect();
-        a.add(Shape::line(v, Stroke::new(1_f32, alpha(p.rim, 31 - n * 4))));
+    a.rect_filled(r, 0, p.bg);
+    let size = r.width().max(r.height());
+    for (x, y, k, n) in [
+        (0.08, -0.05, 0.62, 62),
+        (0.95, 0.9, 0.55, 48),
+        (0.62, 0.3, 0.35, 20),
+    ] {
+        lamp(a, r.min + r.size() * vec2(x, y), size * k, alpha(p.rim, n));
     }
 }
 

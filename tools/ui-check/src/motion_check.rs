@@ -347,9 +347,9 @@ fn prints(d: &mut Desk) {
     assert!(resized[2].0.center().distance(d.uv(0.43, 0.60)) < 5.);
     d.capture(&format!("04b-resized-{}x{}", d.size.0, d.size.1));
     let ratio = if original.0 == 940 {
-        1180. / 922.
+        1180. / 940.
     } else {
-        922. / 1180.
+        940. / 1180.
     };
     near(resized[2].0.width() / fresh[2].0.width(), ratio, 0.016);
     d.size = original;

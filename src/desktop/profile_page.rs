@@ -327,8 +327,7 @@ impl App {
         let spoken = format!("{title}. {about}{}", if here { mark } else { "" });
         let resp = interact(ui, r, ("line", id), &spoken);
         let feedback = motion::alive(&resp, true, None);
-        let ground = mix(mix(p.card, p.rim, 0.1), p.rim, feedback.light * 0.3);
-        ui.painter().rect_filled(r, 13, ground);
+        row_face(ui.painter(), r, p, feedback.light, false);
         if resp.has_focus() {
             focus_ring(ui.painter(), r.shrink(2.), p);
         }

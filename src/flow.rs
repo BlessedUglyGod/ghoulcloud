@@ -96,11 +96,39 @@ impl Flow {
         }
         Some(prev)
     }
+    /// Similar tracks that were found for `seed` go to the end. False: the listener has moved on
+    /// to something else since.
+    pub fn extend(&mut self, seed: &str, ids: &[String]) -> bool {
+        let here = self.now.as_deref() == Some(seed) || self.ahead.iter().any(|x| x == seed);
+        if here {
+            self.source.extend_from_slice(ids);
+            self.ahead.extend_from_slice(ids);
+        }
+        here
+    }
     pub fn forget(&mut self, id: &str) {
         self.source.retain(|x| x != id);
         self.ahead.retain(|x| x != id);
         self.back.retain(|x| x != id);
     }
+}
+
+/// Whose stations to ask for when the list runs out: the last track to come, then what was heard
+/// before it. Empty when the listener's own files play, they have no station.
+pub fn seeds(now: &Track, ahead: &[Track], behind: &[Track]) -> Vec<String> {
+    let cloud = |t: &&Track| matches!(t.source, Source::SoundCloud(_));
+    if !cloud(&ahead.last().unwrap_or(now)) {
+        return vec![];
+    }
+    let near = ahead.iter().rev().chain([now]);
+    let mut out: Vec<String> = vec![];
+    for t in near.chain(behind.iter().rev()).filter(cloud) {
+        if !out.contains(&t.id) {
+            out.push(t.id.clone());
+        }
+    }
+    out.truncate(4);
+    out
 }
 
 /// Pause pressed twice in a row means the next track, as on most headsets with one button.
@@ -277,6 +305,36 @@ mod tests {
         let names: Vec<_> = s.passed(&f, 9).into_iter().map(|t| t.id).collect();
         assert_eq!(names, ids[..2]);
         assert_eq!(s.passed(&f, 1)[0].id, ids[1]);
+    }
+    #[test]
+    fn the_list_goes_on_with_similar_tracks() {
+        let (mut s, ids) = desk(&["a", "b", "c", "d"]);
+        let mut f = Flow::default();
+        f.start(ids[..2].to_vec(), 0, None);
+        assert!(f.extend(&ids[1], &ids[2..]));
+        assert_eq!(f.ahead(), &ids[1..]);
+        f.set_shuffle(Some(5));
+        f.set_shuffle(None);
+        assert_eq!(f.ahead(), &ids[1..], "shuffle knows the new ones too");
+        s.advance(&mut f);
+        assert!(!f.extend(&ids[0], &ids[..1]), "an answer for an old list");
+    }
+    #[test]
+    fn stations_are_asked_for_catalog_tracks_only() {
+        let cloud = |n: &str| Track {
+            id: n.into(),
+            source: Source::SoundCloud(String::new()),
+            ..Track::local("x".into())
+        };
+        let (a, b, c) = (cloud("a"), cloud("b"), cloud("c"));
+        let file = Track::local("f.wav".into());
+        assert_eq!(
+            seeds(&b, &[c.clone()], &[a.clone(), b.clone()]),
+            ["c", "b", "a"]
+        );
+        assert_eq!(seeds(&b, &[], &[a.clone()]), ["b", "a"]);
+        assert!(seeds(&file, &[], &[a.clone()]).is_empty());
+        assert!(seeds(&a, &[file], &[]).is_empty());
     }
     #[test]
     fn removed_track_leaves_the_plan() {

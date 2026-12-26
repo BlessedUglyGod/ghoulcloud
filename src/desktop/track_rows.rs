@@ -119,22 +119,7 @@ impl App {
         });
         let feedback = motion::alive(&resp, true, None);
         let a = ui.painter();
-        a.rect_filled(
-            r,
-            13,
-            if current {
-                mix(p.deep, p.rim, 0.34)
-            } else {
-                mix(mix(p.card, p.rim, 0.1), p.rim, feedback.light * 0.3)
-            },
-        );
-        if current {
-            a.rect_filled(
-                Rect::from_min_size(r.min + vec2(0., 13.), vec2(3., ROW - 26.)),
-                2,
-                p.hot,
-            );
-        }
+        row_face(a, r, p, feedback.light, current);
         if resp.has_focus() {
             focus_ring(a, r.shrink(2.), p);
         }
@@ -202,12 +187,7 @@ impl App {
         let mut end = time.left() - 8.;
         if !local {
             let tag = Rect::from_min_max(pos2(end - 92., cy - 11.), pos2(end, cy + 11.));
-            a.rect_stroke(
-                tag,
-                11,
-                Stroke::new(1_f32, alpha(p.soft, 95)),
-                egui::StrokeKind::Inside,
-            );
+            a.rect_filled(tag, 11, alpha(p.soft, 22));
             fit(
                 a,
                 tag,

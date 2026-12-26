@@ -579,6 +579,25 @@ pub fn set_voice(s: Option<Session>) {
         *v = s;
     }
 }
+/// More like these: the station of the first one that has something new.
+pub fn similar(seeds: &[String], known: &[String]) -> Result<Vec<Track>, String> {
+    let mut held = VOICE.lock().map_err(|e| e.to_string())?;
+    let s = held.as_mut().ok_or("Sign in to play SoundCloud tracks")?;
+    let mut last = Err("SoundCloud has no station for this".to_string());
+    for urn in seeds.iter().filter_map(|id| catalog::track_station(id)) {
+        match s.station(&urn) {
+            Ok(station) => {
+                let mut new = station.tracks.to_vec();
+                new.retain(|t| !known.contains(&t.id));
+                if !new.is_empty() {
+                    return Ok(new);
+                }
+            }
+            Err(e) => last = Err(e),
+        }
+    }
+    last
+}
 /// The streams SoundCloud documents for custom players: GET /tracks/{urn}/streams.
 pub fn stream(t: &Track) -> Result<ghoulcloud::hls::Playlist, NoSound> {
     let now = |e: String| NoSound::Now(e);

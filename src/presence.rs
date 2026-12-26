@@ -21,7 +21,7 @@ pub const APP_ID: &str = match option_env!("GHOULCLOUD_DISCORD_APP") {
 pub const PAGE: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud";
 
 /// The picture of the app, by address: nothing has to be uploaded to Discord for it.
-pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/ghoulcloud-icon.png";
+pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/ghoulcloud-paw.png";
 
 /// Off until the listener turns it on. No Discord account data or token is ever stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -88,7 +88,7 @@ export function soundcloud(people = { ann: 130, bob: 3 }) {
     const made = /^\/system-playlists\/(soundcloud:system-playlists:([\w-]+):(\w+)(?::(\d+))?)$/.exec(decodeURIComponent(url.pathname));
     const station = (urn, kind, of, no) => ({
       kind: 'system-playlist', urn, title: { 'new-for-you': 'Daily Drops', weekly: 'Weekly Wave', 'your-moods': `Your Mix ${no}` }[kind] ?? `${of} station`,
-      tracks: Array.from({ length: 12 }, (_, i) => ({ ...track('similar', i + (Number(no) || 0) * 20), title: `${kind} ${no ?? ''} track ${i}` })).filter((t) => t.access === 'playable'),
+      tracks: Array.from({ length: 12 }, (_, i) => ({ ...track(kind === 'track-stations' ? `${of}s` : 'similar', i + (Number(no) || 0) * 20), title: `${kind} ${no ?? ''} track ${i}` })).filter((t) => t.access === 'playable'),
     });
     if (made) {
       const [, urn, kind, of, no] = made;

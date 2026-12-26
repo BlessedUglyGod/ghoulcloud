@@ -15,11 +15,12 @@ pub(super) struct Palette {
     pub(super) hot: C,
     pub(super) on: C,
     pub(super) glow: C,
+    pub(super) paws: C,
     /// Direction of the light on bright buttons: down, or along them for two colors.
     pub(super) tilt: f32,
 }
 pub(super) fn custom(paint: &ghoulcloud::paint::Paint, seconds: f64, calm: bool) -> Palette {
-    let [bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow] = paint
+    let [bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow, paws] = paint
         .glass(seconds, calm)
         .map(|[r, g, b]| C::from_rgb(r, g, b));
     let one = !paint.two && paint.motion == ghoulcloud::paint::Motion::Still;
@@ -35,6 +36,7 @@ pub(super) fn custom(paint: &ghoulcloud::paint::Paint, seconds: f64, calm: bool)
         hot,
         on,
         glow,
+        paws,
         tilt: if one { 90. } else { 14. },
     }
 }
@@ -65,6 +67,7 @@ pub(super) fn palette(theme: Theme) -> Palette {
         hot: rgb(v[8]),
         on: rgb(v[9]),
         glow: rgb(v[10]),
+        paws: rgb(v[5]),
         tilt: 90.,
     }
 }
@@ -268,36 +271,10 @@ pub(super) fn words(lang: Language, s: &str) -> String {
             },
         )
 }
+/// 64 by 64 points, made from the picture by scripts/icon.py.
 pub(super) fn native_icon() -> egui::IconData {
-    let mut rgba = Vec::with_capacity(64 * 64 * 4);
-    for y in 0..64i32 {
-        for x in 0..64i32 {
-            let dx = x - 32;
-            let dy = y - 32;
-            let d2 = dx * dx + dy * dy;
-            let color = if d2 > 31 * 31 {
-                [0, 0, 0, 0]
-            } else if (27 * 27..=30 * 30).contains(&d2) {
-                [248, 90, 157, 255]
-            } else if ((x - 32).abs() <= 19 && (16..=37).contains(&y))
-                || ((x - 32).abs() <= 13 && (37..=48).contains(&y))
-            {
-                if ((19..=27).contains(&x) || (37..=45).contains(&x)) && (24..=33).contains(&y)
-                    || ((30..=34).contains(&x) && (34..=38).contains(&y))
-                    || ((41..=48).contains(&y) && x % 6 < 2)
-                {
-                    [27, 15, 29, 255]
-                } else {
-                    [255, 168, 208, 255]
-                }
-            } else {
-                [22, 13, 24, 255]
-            };
-            rgba.extend_from_slice(&color);
-        }
-    }
     egui::IconData {
-        rgba,
+        rgba: include_bytes!("../../assets/icon/window.rgba").to_vec(),
         width: 64,
         height: 64,
     }

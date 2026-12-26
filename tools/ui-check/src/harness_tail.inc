@@ -23,6 +23,7 @@ pub fn render_preview(
         },
         None,
     );
+    d.app.state.black = Some(tint == "black");
     if scene != "empty" {
         populate(&mut d.app);
     }
@@ -77,11 +78,18 @@ pub fn render_preview(
         _ => Page::Home,
     };
     match scene {
-        "rgb" | "own" => {
+        "rgb" | "own" | "light" => {
             sign_in(&mut d.app);
             put_on(&mut d.app);
             d.app.state.discord.asked = true;
             d.app.state.paint.on = true;
+            if scene == "light" {
+                d.app.state.paint.ground = Some([232, 232, 236]);
+            }
+            if scene == "own" {
+                d.app.state.paint.a = [88, 160, 210];
+                d.app.state.paint.ground = Some([0, 0, 0]);
+            }
             if scene == "rgb" {
                 d.app.state.paint.motion = ghoulcloud::paint::Motion::Rainbow;
             }
@@ -275,29 +283,4 @@ fn put_on(app: &mut App) {
     app.flow.start(ids, 0, None);
     app.send_plan();
     app.engine.load(app.state.tracks[0].clone());
-}
-/// The picture for the Discord application page, drawn with the shipping glass and cassette.
-pub fn render_icon(output: &std::path::Path) {
-    let ctx = egui::Context::default();
-    fonts(&ctx);
-    let mut textures = crate::raster::Textures::default();
-    let all = Rect::from_min_size(Pos2::ZERO, Vec2::splat(1024.));
-    let p = palette(Theme::Pink);
-    for i in 0..2 {
-        let raw = egui::RawInput {
-            screen_rect: Some(all),
-            ..Default::default()
-        };
-        let out = ctx.run(raw, |ctx| {
-            let a = ctx.layer_painter(egui::LayerId::background());
-            wallpaper(&a, all, p);
-            surface(&a, all.shrink(60.), p, Surface::Board);
-            cassette(&a, all.shrink(120.), p);
-        });
-        textures.apply(&out.textures_delta);
-        if i == 1 {
-            let meshes = ctx.tessellate(out.shapes, 1.);
-            crate::raster::render(&textures, &meshes, 1024, 1024, output);
-        }
-    }
 }

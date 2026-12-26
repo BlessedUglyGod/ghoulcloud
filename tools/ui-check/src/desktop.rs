@@ -119,6 +119,7 @@ enum Note {
     Next(Track),
     Back(Track),
     Skipped(Track, String),
+    More(String, Vec<Track>),
     Ended,
     Sound(String),
 }

@@ -2,6 +2,12 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.12.0 · 2026-12-26 · Endless music, black glass
+- Music goes on by itself. After a search result come the other results, and when a list runs out, the station of its last track, again and again. The app looks for more as soon as one track or none is left, also while the window is minimized. Not with files from the PC, not while a track repeats, and not in a session, where the common queue decides.
+- New look: black glass with grey on it, without frames and lines. It is the default now, also for everyone who never chose a color other than pink. Pink, blue and amber are still in Settings.
+- "My own" color goes deeper: accent, background, panels, text, small text and paws, each by hand or matched by itself. Text always stays readable, whatever is chosen, and a light window is possible as well.
+- New pictures: a grey paw for the app, also on the EXE file, and a glass paw for Discord.
+
 ## 0.11.0 · 2026-12-26 · Stations, SoundCloud's selections
 - SoundCloud's own selections for you at the top of Home: Daily Drops, Weekly Wave and Your Mix. They are the same as on the site, nothing is made up here.
 - A station button next to every SoundCloud track and in the player: similar tracks, starting now. When that track plays already, it goes on and the station comes after it. Artists have a station on their profile.

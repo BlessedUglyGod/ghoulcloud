@@ -89,6 +89,8 @@ pub struct State {
     pub discord: presence::Prefs,
     /// The listener's own colors. The three ready glasses stay in `theme`, so older versions still read the file.
     pub paint: paint::Paint,
+    /// The black desk instead of `theme`. None: never chosen, see `black`.
+    pub black: Option<bool>,
     pub updates_off: bool,
     /// May others in GhoulCloud see the listener in the list. None: not asked yet.
     pub visible: Option<bool>,
@@ -150,6 +152,7 @@ impl Default for State {
             nav: vec![],
             discord: presence::Prefs::default(),
             paint: paint::Paint::default(),
+            black: None,
             updates_off: false,
             visible: None,
             owners: HashMap::new(),
@@ -160,6 +163,10 @@ impl Default for State {
     }
 }
 impl State {
+    /// Pink was the color nobody had to choose, so it gives way. Blue and amber were chosen.
+    pub fn black(&self) -> bool {
+        self.black.unwrap_or(self.theme == Theme::Pink)
+    }
     /// Tracks another account saved stay out of sight until it signs in again.
     pub fn shown(&self, t: &Track) -> bool {
         self.owners
@@ -477,7 +484,7 @@ mod tests {
     fn motion_preference_round_trips_on_a_legacy_library() {
         let old = r#"{"theme":"Blue","lang":"Russian","volume":0.73,"shuffle":true}"#;
         let mut state: State = serde_json::from_str(old).unwrap();
-        assert!(!state.reduced_motion);
+        assert!(!state.reduced_motion && !state.black() && State::default().black());
         state.reduced_motion = true;
         let bytes = serde_json::to_vec(&state).unwrap();
         let saved: State = serde_json::from_slice(&bytes).unwrap();

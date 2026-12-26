@@ -432,7 +432,7 @@ pub(super) fn finish(
                 point,
                 size,
                 angle,
-                alpha(p.text, (opacity * 255.).round() as u8),
+                alpha(p.paws, (opacity * 255.).round() as u8),
                 covers,
             ));
         };

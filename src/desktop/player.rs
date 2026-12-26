@@ -45,6 +45,8 @@ pub(super) enum Note {
     Back(Track),
     /// This file did not play. The deck has already moved on or stopped.
     Skipped(Track, String),
+    /// The list ran out: these follow, found for the track with this id.
+    More(String, Vec<Track>),
     /// Nothing is ahead any more.
     Ended,
     Sound(String),
@@ -77,8 +79,10 @@ enum Cmd {
     Pause,
     Seek(Duration),
     Volume(f32),
-    /// What comes, what was, and whether the current one repeats.
-    Ahead(Vec<Track>, Vec<Track>, bool),
+    /// What comes, what was, whether the current one repeats, and whether similar tracks follow.
+    Ahead(Vec<Track>, Vec<Track>, bool, bool),
+    /// Similar tracks for this one.
+    Similar(String, Result<Vec<Track>, String>),
     Next,
     Back,
     Stop,
@@ -127,7 +131,7 @@ impl Hand {
     }
     pub(super) fn take(&self, to: Option<Box<dyn Fn(Press) + Send>>) {
         if to.is_some() {
-            self.send(Cmd::Ahead(vec![], vec![], false));
+            self.send(Cmd::Ahead(vec![], vec![], false, false));
         }
         if let Ok(mut t) = self.taker.lock() {
             *t = to;
@@ -203,6 +207,8 @@ impl Engine {
                     ahead: vec![],
                     behind: vec![],
                     repeat: false,
+                    endless: false,
+                    asked: None,
                     bad: false,
                     volume,
                     out: None,
@@ -249,7 +255,7 @@ impl Engine {
     pub(super) fn ahead(&self, tracks: Vec<Track>, behind: Vec<Track>, repeat: bool) {
         // A session decides what comes next, not the own list.
         if self.taker.lock().is_ok_and(|t| t.is_none()) {
-            self.send(Cmd::Ahead(tracks, behind, repeat))
+            self.send(Cmd::Ahead(tracks, behind, repeat, true))
         }
     }
     pub(super) fn stop(&self) {
@@ -282,6 +288,10 @@ struct Worker {
     ahead: Vec<Track>,
     behind: Vec<Track>,
     repeat: bool,
+    /// Similar tracks follow when the list runs out.
+    endless: bool,
+    /// The last track such were looked for, and when.
+    asked: Option<(String, Instant)>,
     /// The last thing that happened was a track that does not play.
     bad: bool,
     volume: f32,
@@ -344,6 +354,9 @@ impl Worker {
                     // Correct the clock from the samples that were really played.
                     self.clock();
                     self.watch();
+                    if self.ahead.len() < 2 && !self.repeat && !self.bad {
+                        self.look_for_more();
+                    }
                 }
             } else if self.paused_at.is_some_and(|t| t.elapsed() >= PARK) {
                 self.halt();
@@ -466,10 +479,25 @@ impl Worker {
                     Err(e) => self.failed(t, e),
                 }
             }
-            Cmd::Ahead(tracks, behind, repeat) => {
+            Cmd::Ahead(tracks, behind, repeat, endless) => {
                 self.ahead = tracks;
                 self.behind = behind;
                 self.repeat = repeat;
+                self.endless = endless;
+            }
+            Cmd::Similar(seed, found) => {
+                let now = self.deck.track.as_ref().is_some_and(|t| t.id == seed);
+                let here = now || self.ahead.iter().any(|t| t.id == seed);
+                let Ok(found) = found else { return };
+                if !here || !self.endless || self.ahead.len() > 1 {
+                    return;
+                }
+                self.ahead.extend(found.iter().cloned());
+                self.note(Note::More(seed, found));
+                // The last track came to its end while these were on their way.
+                if self.deck.over == Some(true) {
+                    self.go_on();
+                }
             }
             Cmd::Stop => {
                 self.halt();
@@ -496,6 +524,30 @@ impl Worker {
                 }
             }
         }
+    }
+    /// One or no track is left: ask SoundCloud for similar ones, off this thread. Works without the
+    /// window. The same track is asked about again only after a minute.
+    fn look_for_more(&mut self) {
+        let Some(now) = self.deck.track.as_ref().filter(|_| self.endless) else {
+            return;
+        };
+        let seeds = ghoulcloud::flow::seeds(now, &self.ahead, &self.behind);
+        let Some(seed) = seeds.first().cloned() else {
+            return;
+        };
+        let again = |(id, at): &(String, Instant)| *id != seed || at.elapsed().as_secs() >= 60;
+        if !self.asked.as_ref().is_none_or(again) {
+            return;
+        }
+        self.asked = Some((seed.clone(), Instant::now()));
+        let recent = &self.behind[self.behind.len().saturating_sub(50)..];
+        let known = recent.iter().chain([now]).chain(&self.ahead);
+        let known: Vec<String> = known.map(|t| t.id.clone()).collect();
+        let back = self.back.clone();
+        let work = move || {
+            let _ = back.send(Cmd::Similar(seed, api::similar(&seeds, &known)));
+        };
+        let _ = thread::Builder::new().name("similar".into()).spawn(work);
     }
     /// Let go of what sounds now, but keep the device open.
     fn quiet(&mut self) {
@@ -549,6 +601,7 @@ impl Worker {
         sink.append(live);
         sink.play();
         self.sink = Some(sink);
+        self.bad = false;
         self.pulse = Some(pulse);
         self.deck.playing = true;
         self.deck.loading = false;
@@ -677,6 +730,9 @@ impl Worker {
         self.deck.since = None;
         self.deck.over = Some(!self.bad);
         self.tell();
+        if !self.bad {
+            self.look_for_more();
+        }
         self.note(Note::Ended);
     }
     fn halt(&mut self) {
@@ -822,6 +878,7 @@ pub fn self_test(report: &Path, extra: &[PathBuf]) -> Result<(), String> {
                 Note::Next(t) => format!("next {}", t.title),
                 Note::Skipped(t, _) => format!("skip {}", t.title),
                 Note::Ended => "end".into(),
+                Note::More(..) => "more".into(),
                 Note::Back(t) => t.title,
                 Note::Sound(s) => s,
             });

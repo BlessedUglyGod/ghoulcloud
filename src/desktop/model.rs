@@ -424,6 +424,8 @@ impl App {
     fn palette(&self, seconds: f64) -> Palette {
         if self.state.paint.on {
             custom(&self.state.paint, seconds, self.state.reduced_motion)
+        } else if self.state.black() {
+            custom(&Default::default(), 0., true)
         } else {
             palette(self.state.theme)
         }

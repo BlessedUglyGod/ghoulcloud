@@ -21,16 +21,27 @@ pub struct Paint {
     pub motion: Motion,
     /// 1 slow to 5 fast.
     pub speed: u8,
+    /// Set by hand. None: they follow from the rest, and stay readable.
+    pub ground: Option<Rgb>,
+    pub panel: Option<Rgb>,
+    pub words: Option<Rgb>,
+    pub faint: Option<Rgb>,
+    pub paws: Option<Rgb>,
 }
 impl Default for Paint {
     fn default() -> Self {
         Self {
             on: false,
-            a: [168, 85, 247],
-            b: [34, 211, 238],
-            two: true,
+            a: [0xB4, 0xB6, 0xBD],
+            b: [0x6E, 0x70, 0x78],
+            two: false,
             motion: Motion::Still,
             speed: 2,
+            ground: None,
+            panel: None,
+            words: None,
+            faint: None,
+            paws: None,
         }
     }
 }
@@ -88,8 +99,8 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
     let (a, b) = (light(a), light(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
-/// bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow
-pub type Glass = [Rgb; 11];
+/// bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow, paws
+pub type Glass = [Rgb; 12];
 const PINK: Glass = [
     [0x09, 0x05, 0x0D],
     [0x16, 0x0D, 0x18],
@@ -102,7 +113,43 @@ const PINK: Glass = [
     [0xF8, 0x5A, 0x9D],
     [0x31, 0x05, 0x1D],
     [0xF6, 0x3D, 0x86],
+    [0xFF, 0xF1, 0xF8],
 ];
+/// Black glass with grey on it: what a color without a hue leads to.
+const BLACK: Glass = [
+    [0x07, 0x07, 0x08],
+    [0x10, 0x10, 0x12],
+    [0x19, 0x19, 0x1C],
+    [0x22, 0x22, 0x26],
+    [0x5A, 0x5B, 0x62],
+    [0xD6, 0xD6, 0xDB],
+    [0x9C, 0x9D, 0xA5],
+    [0xB4, 0xB6, 0xBD],
+    [0x8E, 0x90, 0x98],
+    [0x0B, 0x0B, 0x0D],
+    [0x6E, 0x70, 0x78],
+    [0x8E, 0x90, 0x98],
+];
+fn blend(a: Rgb, b: Rgb, k: f32) -> Rgb {
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k).round() as u8)
+}
+/// The end of the scale that reads better on this color.
+fn away(from: Rgb) -> Rgb {
+    if contrast([255; 3], from) >= contrast([0; 3], from) {
+        [255; 3]
+    } else {
+        [0; 3]
+    }
+}
+/// The color itself, or as little lighter or darker as it takes to be seen on both.
+fn readable(c: Rgb, on: [Rgb; 2], need: f32) -> Rgb {
+    let (to, mut k, mut out) = (away(on[1]), 0., c);
+    while on.iter().any(|x| contrast(out, *x) < need) && k < 1. {
+        k += 0.02;
+        out = blend(c, to, k);
+    }
+    out
+}
 fn glass(c: Rgb) -> Glass {
     let [h, s, v] = to_hsv(c);
     let base = to_hsv(PINK[8]);
@@ -114,6 +161,14 @@ fn glass(c: Rgb) -> Glass {
         // Buttons follow the brightness. The glass stays dark and the words stay light.
         let lit = if matches!(i, 7 | 8 | 10) { bright } else { 1. };
         *o = to_rgb([h + bh - base[0], (bs * rich).min(1.), bv * lit]);
+    }
+    let mut black = BLACK;
+    black[7] = c;
+    black[8] = blend(c, [0; 3], 0.22);
+    black[10] = blend(c, [0; 3], 0.4);
+    let hue = ((s - 0.06) / 0.3).clamp(0., 1.);
+    for (o, b) in out.iter_mut().zip(black) {
+        *o = blend(b, *o, hue);
     }
     out
 }
@@ -141,14 +196,49 @@ impl Paint {
             Motion::Rainbow => (to_rgb([turn, 0.62, 1.]), to_rgb([turn + 0.17, 0.62, 1.])),
         }
     }
+    fn by_hand(&self, out: &mut Glass) {
+        if self.ground.is_some() || self.panel.is_some() {
+            let bg = self.ground.unwrap_or(out[0]);
+            let mut panel = self.panel.unwrap_or(blend(bg, away(bg), 0.07));
+            // The same words lie on both, so both are dark or both are light.
+            while away(panel) != away(bg) {
+                panel = blend(panel, bg, 0.1);
+            }
+            let to = away(panel);
+            out[0] = bg;
+            out[1] = blend(bg, panel, 0.5);
+            out[2] = panel;
+            out[3] = blend(panel, to, 0.05);
+            out[4] = blend(panel, to, 0.32);
+            out[5] = readable(blend(panel, to, 0.84), [bg, panel], 4.5);
+            out[6] = readable(blend(panel, to, 0.58), [bg, panel], 4.5);
+            out[11] = blend(panel, to, 0.5);
+        }
+        let on = [out[0], out[2]];
+        if let Some(c) = self.words {
+            out[5] = readable(c, on, 3.);
+            out[6] = readable(blend(out[5], out[2], 0.32), on, 3.);
+        }
+        if let Some(c) = self.faint {
+            out[6] = readable(c, on, 3.);
+        }
+        if let Some(c) = self.paws {
+            out[11] = c;
+        }
+        for i in [7, 8] {
+            out[i] = readable(out[i], on, 2.4);
+        }
+    }
     pub fn glass(&self, seconds: f64, calm: bool) -> Glass {
         let (a, b) = self.colors(seconds, calm);
         let (mut out, other) = (glass(a), glass(b));
         out[8] = other[8];
         out[10] = other[10];
+        self.by_hand(&mut out);
         // Words on a button must be readable at both ends of its gradient. While colors flow the
         // words stay dark: jumping between dark and light would blink.
-        let dark = to_rgb([to_hsv(a)[0], 0.9, 0.16]);
+        let [hue, rich, _] = to_hsv(a);
+        let dark = to_rgb([hue, (rich * 2.).min(0.9), 0.16]);
         let pale = [255, 252, 253];
         let worst = |c: Rgb| contrast(c, out[7]).min(contrast(c, out[8]));
         let on = if self.moves() || worst(dark) >= worst(pale) {
@@ -206,6 +296,62 @@ mod tests {
         }
     }
     #[test]
+    fn grey_makes_a_black_desk_with_grey_on_it() {
+        let v = Paint::default().glass(0., false);
+        for c in v {
+            let (max, min) = (c.iter().max().unwrap(), c.iter().min().unwrap());
+            assert!(
+                max - min < 12 && *max < 230,
+                "neither neon nor white: {c:?}"
+            );
+        }
+        assert!(v[0].iter().all(|x| *x < 12));
+    }
+    #[test]
+    fn colors_set_by_hand_stay_readable() {
+        let some = [
+            [0, 0, 0],
+            [255, 255, 255],
+            [128, 128, 128],
+            [250, 230, 40],
+            [20, 20, 90],
+        ];
+        for ground in some {
+            for other in some {
+                let p = Paint {
+                    on: true,
+                    ground: Some(ground),
+                    ..Paint::default()
+                };
+                let v = p.glass(0., false);
+                assert_eq!(v[0], ground);
+                assert!(
+                    contrast(v[5], v[0]).min(contrast(v[5], v[2])) >= 4.4,
+                    "{p:?}"
+                );
+                let p = Paint {
+                    panel: Some(other),
+                    words: Some(other),
+                    faint: Some(ground),
+                    paws: Some(other),
+                    ..p
+                };
+                let v = p.glass(0., false);
+                for i in [5, 6] {
+                    assert!(
+                        contrast(v[i], v[0]).min(contrast(v[i], v[2])) >= 2.9,
+                        "{p:?}"
+                    );
+                }
+                assert!(
+                    contrast(v[9], v[7]) > 4.5 && contrast(v[9], v[8]) > 3.,
+                    "{p:?}"
+                );
+                assert_eq!(v[11], other);
+            }
+        }
+    }
+    #[test]
     fn flowing_colors_are_smooth_and_come_around() {
         for motion in [Motion::Shimmer, Motion::Rainbow] {
             for two in [true, false] {
@@ -213,6 +359,8 @@ mod tests {
                     on: true,
                     motion,
                     two,
+                    a: [168, 85, 247],
+                    b: [34, 211, 238],
                     speed: 5,
                     ..Paint::default()
                 };
