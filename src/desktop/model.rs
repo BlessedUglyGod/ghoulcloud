@@ -201,8 +201,10 @@ struct App {
     discord_here: Option<bool>,
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
-    /// The word for the card while it is being typed.
+    /// The first word of the name while it is being typed.
     word: Option<String>,
+    /// The name Windows was told.
+    told_name: String,
     /// The mark the glass knows.
     told_mark: ghoulcloud::mark::Mark,
     /// The same for the picture of the window. None: Windows was not told yet.
@@ -250,6 +252,7 @@ impl App {
         Self {
             told: state.discord.clone(),
             word: None,
+            told_name: String::new(),
             told_mark: Default::default(),
             told_icon: None,
             icon_view: None,

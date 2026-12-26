@@ -32,12 +32,13 @@ pub struct Prefs {
     pub share_track: bool,
     /// The one question, whether to show the card, was answered.
     pub asked: bool,
-    /// What stands after "Listening to". Empty: the name of the app.
+    /// The first word of the app's name, "Cloud" comes by itself. Empty: nobody chose one yet.
+    /// It stands here because the card on Discord has to know it as well.
     pub word: String,
 }
-/// What the card calls the app by itself.
+/// Null: the app has no name until the listener gives it one.
 pub const NAME: &str = "NullCloud";
-pub const WORD_MOST: usize = 32;
+pub const WORD_MOST: usize = 20;
 /// The card must not look like it came from SoundCloud, however the name is spelled.
 pub fn borrowed(word: &str) -> bool {
     let plain = |c: char| {
@@ -67,38 +68,53 @@ pub fn borrowed(word: &str) -> bool {
     let low = word.to_lowercase();
     let mut russian: Vec<char> = low.chars().filter(|c| c.is_alphabetic()).collect();
     russian.dedup();
-    let russian: String = russian.into_iter().collect();
-    ["soundcloud", "soundcld", "sndcld", "sndcloud"]
-        .iter()
-        .any(|w| once.contains(w))
-        || [
-            "саундклауд",
-            "саунклауд",
-            "саундклоуд",
-            "соундклауд",
-            "саундклаут",
-        ]
-        .iter()
-        .any(|w| russian.contains(w))
+    let mut russian: String = russian.into_iter().collect();
+    for (said, meant) in [
+        ("саунд", "sound"),
+        ("саун", "sound"),
+        ("соунд", "sound"),
+        ("клауд", "cloud"),
+        ("клоуд", "cloud"),
+        ("клаут", "cloud"),
+    ] {
+        russian = russian.replace(said, meant);
+    }
+    russian.contains("soundcloud")
+        || ["soundcloud", "soundcld", "sndcld", "sndcloud"]
+            .iter()
+            .any(|w| once.contains(w))
+}
+/// "Night" and "Night cloud" are both NightCloud.
+pub fn named(word: &str) -> String {
+    let word: String = word.chars().filter(|c| !c.is_control()).collect();
+    let mut word = word.trim();
+    for end in ["cloud", "клауд"] {
+        let from = word.char_indices().rev().nth(4).map(|(i, _)| i);
+        if let Some(i) = from.filter(|i| word[*i..].to_lowercase() == end) {
+            word = word[..i].trim_end();
+        }
+    }
+    let word: String = word.chars().take(WORD_MOST).collect();
+    let word = word.trim();
+    // Signs without a shape would leave an empty place.
+    if !word
+        .chars()
+        .any(|c| c.is_alphanumeric() || c as u32 > 0x2190)
+    {
+        return NAME.into();
+    }
+    let gap = if word.contains(' ') { " " } else { "" };
+    format!("{word}{gap}Cloud")
 }
 impl Prefs {
+    /// What the app is called on this PC and on the card.
     pub fn name(&self) -> String {
-        let word: String = self
-            .word
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(WORD_MOST)
-            .collect();
-        let word = word.trim();
-        // Signs without a shape would leave an empty place.
-        if !word
-            .chars()
-            .any(|c| c.is_alphanumeric() || c as u32 > 0x2190)
-            || borrowed(word)
-        {
-            return NAME.into();
+        let name = named(&self.word);
+        if borrowed(&name) {
+            NAME.into()
+        } else {
+            name
         }
-        word.into()
     }
 }
 impl Default for Prefs {
@@ -153,7 +169,7 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
             "name": prefs.name(),
             "type": 2,
             "instance": false,
-            "assets": { "large_image": ICON, "large_text": "NullCloud" },
+            "assets": { "large_image": ICON, "large_text": prefs.name() },
         }),
     };
     // The number of people stands behind the second line, so that one says what they do. Discord
@@ -163,7 +179,7 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
         let gap = if by.is_empty() { "" } else { " · " };
         line(&format!("{}{gap}{by}", n.title.trim()))
     });
-    a["details"] = json!(track.unwrap_or_else(|| "NullCloud".into()));
+    a["details"] = json!(track.unwrap_or_else(|| prefs.name()));
     a["state"] = json!(if russian {
         "Слушаем вместе"
     } else {
@@ -212,7 +228,7 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
         "type": 2, // Listening
         "status_display_type": 0, // "Listening to NullCloud" in the member list
         "instance": false,
-        "assets": { "large_image": ICON, "large_text": "NullCloud" },
+        "assets": { "large_image": ICON, "large_text": prefs.name() },
     });
     let mut time = json!({ "start": now.started_ms });
     if let Some(len) = now.length_ms.filter(|n| *n > 0) {
@@ -337,10 +353,17 @@ mod tests {
                 .to_owned()
         };
         assert_eq!(name(""), NAME);
-        assert_eq!(name("  Zzz radio "), "Zzz radio");
-        assert_eq!(name("облако"), "облако");
+        assert_eq!(name("  Night "), "NightCloud");
+        assert_eq!(name("Night cloud"), "NightCloud");
+        assert_eq!(name("My own"), "My own Cloud");
+        assert_eq!(name("Ночь"), "НочьCloud");
+        assert_eq!(name("cloud"), NAME);
+        assert_eq!(name("7"), "7Cloud");
+        for theirs in ["Sound", "Саунд", "s0und", "S o u n d", "snd"] {
+            assert_eq!(name(theirs), NAME, "{theirs}");
+        }
         assert_eq!(name("\u{200b}"), NAME);
-        assert_eq!(name(&"x".repeat(99)).len(), WORD_MOST);
+        assert_eq!(name(&"x".repeat(99)).len(), WORD_MOST + 5);
         for bad in [
             "SoundCloud",
             "sound cloud",
@@ -366,7 +389,7 @@ mod tests {
             code: "ABCDEFGH".into(),
             members: 1,
         };
-        assert_eq!(room_activity(None, &room, &p, false)["name"], "Z");
+        assert_eq!(room_activity(None, &room, &p, false)["name"], "ZCloud");
     }
     #[test]
     fn a_session_invites_instead_of_buttons() {

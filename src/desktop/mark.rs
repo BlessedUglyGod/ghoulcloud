@@ -4,7 +4,7 @@ use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use ghoulcloud::mark::{self, Hand, Kind, Mark, FLAT, SPAN};
 
 use windows::{
-    core::{w, Interface, HSTRING, PCWSTR},
+    core::{Interface, HSTRING, PCWSTR},
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         System::Com::{
@@ -247,6 +247,24 @@ impl App {
             let _ = self.write_shortcut();
         }
     }
+    /// The title of the window, and with it the taskbar and the shortcut made here before.
+    pub(super) fn follow_name(&mut self, ctx: &egui::Context) {
+        let name = self.state.discord.name();
+        if self.told_name == name {
+            return;
+        }
+        let before = self
+            .shortcut()
+            .filter(|p| !self.told_name.is_empty() && p.exists());
+        self.told_name = name;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.told_name.clone()));
+        if let (Some(old), Some(new)) = (before, self.shortcut()) {
+            // Never over a file that is there already.
+            if !new.exists() && std::fs::rename(old, new).is_ok() {
+                let _ = self.write_shortcut();
+            }
+        }
+    }
     fn shortcut(&self) -> Option<PathBuf> {
         let desk = match api::other_profile() {
             Some(test) => test,
@@ -257,7 +275,8 @@ impl App {
                 PathBuf::from(path?)
             },
         };
-        Some(desk.join("NullCloud.lnk"))
+        let name = self.told_name.replace(|c| "<>:\"/\\|?*".contains(c), " ");
+        Some(desk.join(format!("{}.lnk", name.trim().trim_end_matches('.'))))
     }
     fn write_shortcut(&self) -> Option<()> {
         let img = self.icon_now();
@@ -276,6 +295,7 @@ impl App {
         std::fs::write(&ico, mark::ico(&parts)).ok()?;
         let exe = std::env::current_exe().ok()?;
         let to = self.shortcut()?;
+        let name = self.told_name.clone();
         let text = |p: &std::path::Path| HSTRING::from(p.as_os_str());
         // On a thread of its own: the window's thread belongs to another kind of COM.
         thread::spawn(move || unsafe {
@@ -287,7 +307,7 @@ impl App {
                     link.SetWorkingDirectory(&text(dir))?;
                 }
                 link.SetIconLocation(&text(&ico), 0)?;
-                link.SetDescription(w!("NullCloud"))?;
+                link.SetDescription(&HSTRING::from(&name))?;
                 let file: IPersistFile = link.cast()?;
                 file.Save(PCWSTR(text(&to).as_ptr()), true)
             })();

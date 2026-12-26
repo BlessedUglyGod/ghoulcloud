@@ -120,6 +120,7 @@ impl App {
                 ui.spinner();
             }
         });
+        self.no_name_yet(ui, p);
         self.picks(ui, p);
         self.recently(ui, p);
         let first = self.view("home-likes", self.likes_key(), |_| {
@@ -137,6 +138,45 @@ impl App {
             let all = self.library_view(0, "");
             part(ui, p, tr(l, "Your library", "Твоя фонотека"));
             self.rows(ui, p, &all);
+        }
+    }
+    /// Said once: the app is what the listener makes of it, the name included.
+    fn no_name_yet(&mut self, ui: &mut egui::Ui, p: Palette) {
+        if self.state.name_asked || !self.state.discord.word.is_empty() {
+            return;
+        }
+        let l = self.state.lang;
+        let mut answer = None;
+        panel(ui, p, |ui| {
+            label(
+                ui,
+                tr(l, "This app has no name", "У приложения нет имени"),
+                18.,
+                p.text,
+            );
+            let text = tr(
+                l,
+                "Null means nobody chose one yet. Name it yourself, and pick the icon, the prints, the colors and the menu.",
+                "Null значит, что его ещё не выбрали. Назови как хочешь, а ещё подбери иконку, следы, цвета и меню.",
+            );
+            label(ui, text, 14.5, p.soft);
+            ui.horizontal(|ui| {
+                if button(ui, tr(l, "Make it mine", "Сделать своим"), p, true).clicked()
+                {
+                    answer = Some(true);
+                }
+                if button(ui, tr(l, "Leave it as it is", "Оставить так"), p, false).clicked()
+                {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(go) = answer {
+            self.state.name_asked = true;
+            self.save();
+            if go {
+                self.jump(Page::Settings);
+            }
         }
     }
     fn welcome(&mut self, ui: &mut egui::Ui, p: Palette) {

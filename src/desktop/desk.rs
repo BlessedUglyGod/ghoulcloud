@@ -14,7 +14,7 @@ const KEYS: [egui::Key; 7] = [
 ];
 const FIELDS: [&str; 15] = [
     "icon-letters",
-    "discord-word",
+    "app-name",
     "mark-letters",
     "comment",
     "invite-label",
@@ -379,14 +379,22 @@ impl App {
     }
     fn masthead(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
         let lang = self.state.lang;
+        // A long name of the listener's own gets smaller letters.
+        let name = self.state.discord.name();
+        let place = Rect::from_min_max(
+            pos2(plan.menu.left() + 8., plan.search.top() - 2.),
+            pos2(plan.menu.right() + 2., plan.search.bottom() + 2.),
+        );
+        let shown = readable(ui.ctx(), &name).into_owned();
+        let wide = ui.painter().layout_no_wrap(shown, font(29., 700), p.text);
+        let size = (29. * place.width() / wide.size().x.max(1.))
+            .floor()
+            .clamp(14., 29.);
         fit(
             ui.painter(),
-            Rect::from_min_max(
-                pos2(plan.menu.left() + 8., plan.search.top() - 2.),
-                pos2(plan.menu.right() + 2., plan.search.bottom() + 2.),
-            ),
-            "NullCloud",
-            29.,
+            place,
+            &name,
+            size,
             700,
             p.text,
             Align2::LEFT_CENTER,

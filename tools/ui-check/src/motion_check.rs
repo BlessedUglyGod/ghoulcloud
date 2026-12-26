@@ -175,6 +175,19 @@ impl<'a> Desk<'a> {
         self.tick(0.010, vec![Input::PointerMoved(pt), pointer(pt, true)]);
         self.tick(0.010, vec![pointer(pt, false)]);
     }
+    /// The page moves down under the pointer, as with a wheel.
+    pub fn wheel(&mut self, points: f32) {
+        let over = self.plan().content.center();
+        let turn = Input::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -points),
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.tick(0.1, vec![Input::PointerMoved(over), turn]);
+        for _ in 0..6 {
+            self.tick(0.1, vec![]);
+        }
+    }
     pub fn settle(&mut self) {
         self.tick(0.3, vec![]);
         self.tick(0.3, vec![]);
@@ -695,6 +708,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     assert_eq!(d.marks().len(), 3);
     d.key(Key::Num7);
     d.settle();
+    d.wheel(160.);
     let switch = d
         .ctx
         .read_response(egui::Id::new("reduced-motion"))

@@ -176,7 +176,7 @@ impl App {
         let (tx, wake) = (joins.clone(), cc.egui_ctx.clone());
         invite_link::listen(move |code| {
             let _ = tx.send(code);
-            single_instance::show_running(TITLE);
+            single_instance::show_running(&[]);
             wake.request_repaint();
         });
         let discord = Discord::new(
@@ -188,7 +188,7 @@ impl App {
                 move |code| {
                     let _ = tx.send(code);
                     // The person pressed Join in Discord and expects the app in front of them.
-                    single_instance::show_running(TITLE);
+                    single_instance::show_running(&[]);
                     ctx.request_repaint();
                 }
             },
@@ -225,6 +225,9 @@ impl App {
         invite_link::register(app.state.discord.enabled);
         app.status = status;
         app.window = window(cc).unwrap_or_default();
+        if app.window != 0 {
+            single_instance::sign_window(app.window);
+        }
         if let Some(r) = before {
             app.go_on_from(&r);
             if let Some(t) = r.track.clone() {
@@ -273,8 +276,7 @@ pub fn run(resumed: bool, code: Option<String>) -> eframe::Result<()> {
         if let Some(code) = &code {
             invite_link::hand_over(code);
         }
-        single_instance::show_running(TITLE);
-        single_instance::show_running(OLD_TITLE);
+        single_instance::show_running(&[TITLE, OLD_TITLE]);
         return Ok(());
     };
     let quiet = before.as_ref().is_some_and(|r| !r.front);

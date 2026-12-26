@@ -115,6 +115,8 @@ pub struct State {
     pub mark: mark::Mark,
     /// The picture of the window and of the shortcut.
     pub icon: mark::Mark,
+    /// The listener was told once that the name is theirs to choose.
+    pub name_asked: bool,
     /// Comments of others stay on the page of the track and do not come up while it plays.
     pub comments_off: bool,
     /// May others in NullCloud see the listener in the list. None: not asked yet.
@@ -183,6 +185,7 @@ impl Default for State {
             updates_off: false,
             mark: mark::Mark::default(),
             icon: mark::Mark::default(),
+            name_asked: false,
             comments_off: false,
             visible: None,
             owners: HashMap::new(),

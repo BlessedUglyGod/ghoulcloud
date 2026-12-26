@@ -302,6 +302,7 @@ fn menu(d: &mut Desk) {
     let l = d.app.state.lang;
     d.key(Key::Num7);
     d.settle();
+    d.wheel(160.);
     d.tap(d.text_bounds(tr(l, "Edit menu", "Изменить меню")).center());
     d.settle();
     assert!(d.app.menu_edit);
@@ -614,7 +615,12 @@ fn own_mark(d: &mut Desk) {
     };
     assert_eq!(word(d, "Sound Cloud"), "");
     assert!(d.app.word.is_some());
+    assert_eq!(word(d, "Sound"), "", "together with Cloud it is theirs");
     assert_eq!(word(d, " Zzz "), "Zzz");
+    assert!(
+        !d.texts("ZzzCloud").is_empty(),
+        "the head of the window follows"
+    );
     assert!(d.app.word.is_none());
     d.app.state.discord = Default::default();
     let _ = l;

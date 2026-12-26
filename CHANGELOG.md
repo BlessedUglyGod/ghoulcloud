@@ -2,6 +2,10 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.17.0 · 2026-12-27 · Name it yourself
+- The app has no name of its own. Write the first word in Settings, Cloud comes by itself: the window, its title, the shortcut and the Discord card follow. SoundCloud and names that look like it stay refused.
+- Home says once that everything here is yours to choose: name, icon, prints, colors, menu.
+
 ## 0.16.0 · 2026-12-27 · Your own icon
 - The icon in the title bar, on the taskbar and in Alt+Tab can be the paw, a plain cloud, up to three letters or digits, or your own picture.
 - A button puts a shortcut with that icon on the desktop. The program file keeps its own picture: Windows reads that one from the file, and every update replaces the file.

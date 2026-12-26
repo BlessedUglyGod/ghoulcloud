@@ -336,6 +336,7 @@ impl App {
         let l = self.state.lang;
         panel(ui, p, |ui| {
             label(ui, tr(l, "Appearance", "Вид"), 20., p.text);
+            self.name_lines(ui, p);
             line(ui, p, tr(l, "Glass", "Стекло"), |ui| {
                 let own = self.state.paint.on;
                 let black = self.state.black();
@@ -429,6 +430,46 @@ impl App {
             }
         });
         self.catalog_card(ui, p);
+    }
+    /// The app has no name of its own. The listener writes the first word, "Cloud" is always there.
+    fn name_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
+        use ghoulcloud::presence::{borrowed, named, WORD_MOST};
+        let l = self.state.lang;
+        line(ui, p, tr(l, "Name", "Название"), |ui| {
+            let now = &self.state.discord.word;
+            let mut word = self.word.clone().unwrap_or_else(|| now.clone());
+            let f = field(ui, "app-name", &mut word, "Null", p, 190., false);
+            if f.changed() {
+                self.word = Some(word.chars().take(WORD_MOST).collect());
+            }
+            label(ui, "Cloud", 18., p.text);
+            // Friends see it when it is finished, not letter by letter.
+            let ready = button(ui, tr(l, "Save", "Сохранить"), p, false).clicked();
+            if let Some(word) = self.word.clone().filter(|_| ready || f.lost_focus()) {
+                if !borrowed(&named(&word)) {
+                    self.state.discord.word = word.trim().to_owned();
+                    self.state.name_asked = true;
+                    self.word = None;
+                    self.save();
+                }
+            }
+        });
+        let own = self.word.as_deref();
+        if own.is_some_and(|w| borrowed(&named(w))) {
+            let text = tr(
+                l,
+                "This name belongs to SoundCloud, take another one.",
+                "Это название принадлежит SoundCloud, возьми другое.",
+            );
+            label(ui, text, 14., p.accent);
+        } else {
+            let text = tr(
+                l,
+                "The app comes without a name: Null stands for nothing chosen yet. Name, icon, prints, colors and menu are yours. Friends see the name on Discord.",
+                "У приложения изначально нет имени: Null значит, что ничего не выбрано. Название, иконка, следы, цвета и меню твои. Название друзья видят в Discord.",
+            );
+            label(ui, text, 14., p.soft);
+        }
     }
     /// What a press leaves behind, or the picture of the program (`icon`).
     fn mark_lines(&mut self, ui: &mut egui::Ui, p: Palette, icon: bool) {
@@ -591,7 +632,12 @@ impl App {
     fn version_card(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
         panel(ui, p, |ui| {
-            label(ui, format!("NullCloud {VERSION}"), 20., p.text);
+            let name = self.state.discord.name();
+            label(ui, format!("{name} {VERSION}"), 20., p.text);
+            if name != ghoulcloud::presence::NAME {
+                let text = tr(l, "Made from NullCloud.", "Сделано из NullCloud.");
+                label(ui, text, 14., p.soft);
+            }
             if !UPDATES {
                 return;
             }
@@ -683,41 +729,12 @@ impl App {
             if !next.enabled {
                 return;
             }
-            line(ui, p, tr(l, "First word", "Первое слово"), |ui| {
-                let mut word = self.word.clone().unwrap_or_else(|| next.word.clone());
-                let hint = ghoulcloud::presence::NAME;
-                let f = field(ui, "discord-word", &mut word, hint, p, 260., false);
-                if f.changed() {
-                    self.word = Some(word.chars().take(ghoulcloud::presence::WORD_MOST).collect());
-                }
-                // Friends see it when it is finished, not letter by letter.
-                let ready = button(ui, tr(l, "Save", "Сохранить"), p, false).clicked();
-                if self.word.is_some() && (ready || f.lost_focus()) {
-                    let word = self.word.clone().unwrap_or_default().trim().to_owned();
-                    if !ghoulcloud::presence::borrowed(&word) {
-                        next.word = word;
-                        self.word = None;
-                    }
-                }
-            });
-            if self
-                .word
-                .as_deref()
-                .is_some_and(ghoulcloud::presence::borrowed)
-            {
-                let text = tr(
-                    l,
-                    "SoundCloud cannot stand here: the card would look like it came from them.",
-                    "SoundCloud сюда поставить нельзя: карточка выглядела бы как от него.",
-                );
-                label(ui, text, 14., p.accent);
-            }
             label(
                 ui,
                 tr(
                     l,
-                    "The button of the card leads to the NullCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead.",
-                    "Кнопка карточки ведёт на страницу NullCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение.",
+                    "The button of the card leads to the NullCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead. The name on the card is the one from Appearance above.",
+                    "Кнопка карточки ведёт на страницу NullCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение. Название на карточке берётся из «Вида» выше.",
                 ),
                 14.,
                 p.soft,
