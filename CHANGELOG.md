@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.10.1 · 2026-12-26 · Invitation links
+- An invitation link next to the session code, for any chat. It starts GhoulCloud and joins, also when the app is closed. Without the app it leads to the page with the download.
+- The small picture on a Discord invitation is now the GhoulCloud icon. Discord keeps the one an invitation was sent with, so the cover of the first track stayed there. The cover of the current track is sent as the banner of the invitation.
+- On phones Discord can offer to join as well and then opens our page.
+
 ## 0.10.0 · 2026-12-26 · Profiles, quiet restarts
 - Fixed: Discord did not offer to invite to a session. It does that only for something that is played, so an open session is now shown as "Playing GhoulCloud". No track has to run for it.
 - While a session is open, friends on Discord can also join from your profile.

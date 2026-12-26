@@ -113,7 +113,7 @@ fn window(cc: &eframe::CreationContext<'_>) -> Option<isize> {
     }
 }
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, before: Option<Resume>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, before: Option<Resume>, code: Option<String>) -> Self {
         let base = api::local_app_data().unwrap_or_else(|| PathBuf::from("."));
         let mut path = base.join("GhoulCloud").join("library.json");
         let (state, status) = if path.exists() {
@@ -147,6 +147,15 @@ impl App {
         fonts(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let (joins, joined) = mpsc::channel::<String>();
+        if let Some(code) = code {
+            let _ = joins.send(code);
+        }
+        let (tx, wake) = (joins.clone(), cc.egui_ctx.clone());
+        invite_link::listen(move |code| {
+            let _ = tx.send(code);
+            single_instance::show_running(TITLE);
+            wake.request_repaint();
+        });
         let discord = Discord::new(
             state.discord.clone(),
             state.lang == Language::Russian,
@@ -226,7 +235,7 @@ impl App {
         }
     }
 }
-pub fn run(resumed: bool) -> eframe::Result<()> {
+pub fn run(resumed: bool, code: Option<String>) -> eframe::Result<()> {
     let before = if resumed { resume::receive() } else { None };
     let mut instance = single_instance::InstanceGuard::try_acquire();
     // The version before is on its way out.
@@ -238,6 +247,9 @@ pub fn run(resumed: bool) -> eframe::Result<()> {
         instance = single_instance::InstanceGuard::try_acquire();
     }
     let Some(_instance) = instance else {
+        if let Some(code) = &code {
+            invite_link::hand_over(code);
+        }
         single_instance::show_running(TITLE);
         return Ok(());
     };
@@ -256,6 +268,6 @@ pub fn run(resumed: bool) -> eframe::Result<()> {
     eframe::run_native(
         "GhoulCloud",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc, before)))),
+        Box::new(|cc| Ok(Box::new(App::new(cc, before, code)))),
     )
 }

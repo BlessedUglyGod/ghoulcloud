@@ -32,7 +32,12 @@ fn main() -> eframe::Result<()> {
         }
     }
     // Started by the version before, which waits to hand over what it was doing.
-    desktop::run(first.as_deref() == Some(std::ffi::OsStr::new("--resume")))
+    let resumed = first.as_deref() == Some(std::ffi::OsStr::new("--resume"));
+    // Started by an invitation link.
+    let code = first
+        .as_deref()
+        .and_then(|a| ghoulcloud::together::joined(a.to_str()?));
+    desktop::run(resumed, code)
 }
 #[cfg(not(windows))]
 fn main() {

@@ -20,6 +20,9 @@ pub const APP_ID: &str = match option_env!("GHOULCLOUD_DISCORD_APP") {
 /// Where the button of every card leads: the page people get the app from.
 pub const PAGE: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud";
 
+/// The picture of the app, by address: nothing has to be uploaded to Discord for it.
+pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/ghoulcloud-icon.png";
+
 /// Off until the listener turns it on. No Discord account data or token is ever stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -80,7 +83,7 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
         None => json!({
             "type": 2,
             "instance": false,
-            "assets": { "large_image": "ghoulcloud", "large_text": "GhoulCloud" },
+            "assets": { "large_image": ICON, "large_text": "GhoulCloud" },
         }),
     };
     if a.get("details").is_none() {
@@ -96,6 +99,13 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
     }
     a["details_url"] = json!(PAGE);
     a["assets"]["large_url"] = json!(PAGE);
+    // Discord keeps the large picture that an invitation was sent with, so that one is the app's.
+    // The cover of the track goes where it stays live: the banner, and the small picture.
+    let cover = std::mem::replace(&mut a["assets"]["large_image"], json!(ICON));
+    if cover != ICON {
+        a["assets"]["invite_cover_image"] = cover.clone();
+        a["assets"]["small_image"] = cover;
+    }
     // The label of the group must not give the code away.
     use sha2::Digest;
     let id: String = sha2::Sha256::digest(&room.code)[..12]
@@ -108,6 +118,8 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
     let size = [room.members.clamp(1, PLACES), PLACES];
     a["party"] = json!({ "id": id, "size": size, "privacy": 1 });
     a["secrets"] = json!({ "join": room.code });
+    // On a phone Discord then opens our page, which says what is needed.
+    a["supported_platforms"] = json!(["desktop", "ios", "android"]);
     a
 }
 pub fn subscribe() -> Value {
@@ -131,7 +143,7 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
         "type": 2, // Listening
         "status_display_type": 0, // "Listening to GhoulCloud" in the member list
         "instance": false,
-        "assets": { "large_image": "ghoulcloud", "large_text": "GhoulCloud" },
+        "assets": { "large_image": ICON, "large_text": "GhoulCloud" },
     });
     let mut time = json!({ "start": now.started_ms });
     if let Some(len) = now.length_ms.filter(|n| *n > 0) {
@@ -256,6 +268,14 @@ mod tests {
         assert_eq!(a["party"]["size"], json!([2, 8]));
         assert!(!a["party"].to_string().contains("ABCDEFGH"));
         assert_eq!(a["details_url"], PAGE);
+        let mut now = song();
+        now.cover_url = Some("https://i1.sndcdn.com/art.jpg".into());
+        let a = room_activity(Some(&now), &room, &p, true);
+        assert_eq!(a["assets"]["large_image"], ICON, "true for every track");
+        assert_eq!(
+            a["assets"]["invite_cover_image"],
+            "https://i1.sndcdn.com/art.jpg"
+        );
         p.share_track = false;
         let a = room_activity(Some(&song()), &room, &p, true);
         assert!(!a.to_string().contains("Night bus"));
@@ -297,7 +317,7 @@ mod tests {
         let mut now = song();
         now.cover_url = Some("file:///C:/me/cover.png".into());
         let a = activity(&now, &Prefs::default(), false);
-        assert_eq!(a["assets"]["large_image"], "ghoulcloud");
+        assert_eq!(a["assets"]["large_image"], ICON);
     }
     #[test]
     fn unknown_length_and_short_or_long_words() {

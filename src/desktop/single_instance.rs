@@ -13,17 +13,19 @@ extern "system" {
     fn GetLastError() -> u32;
     fn CloseHandle(handle: *mut c_void) -> i32;
 }
+/// Each test profile is an instance of its own, next to the real one.
+pub(super) fn suffix() -> String {
+    use std::hash::{Hash, Hasher};
+    super::api::other_profile().map_or(String::new(), |p| {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        p.hash(&mut h);
+        format!(".Test.{:x}", h.finish())
+    })
+}
 pub(super) struct InstanceGuard(*mut c_void);
 impl InstanceGuard {
     pub(super) fn try_acquire() -> Option<Self> {
-        // A test profile may run next to the real one.
-        let suffix = super::api::other_profile().map_or(String::new(), |p| {
-            // Each test profile is an instance of its own.
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            p.hash(&mut h);
-            format!(".Test.{:x}", h.finish())
-        });
+        let suffix = suffix();
         let name: Vec<u16> = format!("Local\\GhoulCloud.Desktop.Singleton{suffix}")
             .encode_utf16()
             .chain(std::iter::once(0))

@@ -1,7 +1,7 @@
 //! "Listen together": start or join a session, find people, change the common queue.
 use super::*;
 use egui::{pos2, vec2, Align2};
-use ghoulcloud::together::{spaced, Add, Item, Op, Song};
+use ghoulcloud::together::{link, spaced, Add, Item, Op, Song};
 /// The server takes this many tracks of one playlist.
 const LIST: usize = 200;
 
@@ -153,7 +153,15 @@ impl App {
                     let code = spaced(&room.code);
                     label(ui, tr(l, "Code", "Код"), 14., p.soft);
                     label(ui, &code, 18., p.accent);
-                    if button(ui, tr(l, "Copy", "Копировать"), p, true).clicked() {
+                    let name = tr(l, "Copy the link", "Скопировать ссылку");
+                    if button(ui, name, p, true).clicked() {
+                        ui.ctx().copy_text(link(&room.code));
+                        self.say(
+                            "Link copied. It opens GhoulCloud, or the page to get it.",
+                            "Ссылка скопирована. Она откроет GhoulCloud или страницу, где его скачать.",
+                        );
+                    }
+                    if button(ui, tr(l, "Copy the code", "Скопировать код"), p, false).clicked() {
                         ui.ctx().copy_text(code);
                         self.say(
                             "Code copied. Your friend enters it on this page.",
@@ -164,8 +172,8 @@ impl App {
                 let hint = if self.state.discord.enabled {
                     tr(
                         l,
-                        "In Discord: press + in a chat and invite to GhoulCloud. The friend needs the app.",
-                        "В Discord: нажми + в чате и пригласи в GhoulCloud. У друга должно стоять приложение.",
+                        "In Discord: press + in a chat and invite to GhoulCloud. To somebody without the app send the link.",
+                        "В Discord: нажми + в чате и пригласи в GhoulCloud. Кому ещё нужно скачать приложение, отправь ссылку.",
                     )
                 } else {
                     tr(

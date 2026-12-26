@@ -661,6 +661,12 @@ fn together(d: &mut Desk) {
     // In the session: the buttons and the rows speak to everybody, the own queue stays as it was.
     *d.app.party.view.borrow_mut() = Arc::new(sample_room());
     d.settle();
+    press(d, "Copy the link", "Скопировать ссылку");
+    assert!(d
+        .app
+        .toast
+        .0
+        .contains(tr(l, "Link copied", "Ссылка скопирована")));
     press(d, "Call", "Позвать");
     assert_eq!(asked(d), Some(Op::Call { id: "c".into() }));
     d.app.next();

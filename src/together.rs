@@ -137,6 +137,17 @@ pub fn spaced(code: &str) -> String {
         _ => code.into(),
     }
 }
+/// For anybody, in any chat: the page starts the app, or shows where to get it.
+pub fn link(code: &str) -> String {
+    let page = crate::presence::PAGE.split('#').next().unwrap_or_default();
+    format!("{page}_discord/join/?secret={code}")
+}
+/// The address that the page opens: ghoulcloud://join/CODE. It comes from outside.
+pub fn joined(address: &str) -> Option<String> {
+    let code = address.strip_prefix("ghoulcloud://join/")?;
+    let code = code.trim_end_matches('/').to_ascii_uppercase();
+    (code.len() == 8 && code.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(code)
+}
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Add {
@@ -500,6 +511,25 @@ mod tests {
         s.cover = Some("https://evil.example/x.jpg".into());
         assert!(s.track().unwrap().cover_url.is_none());
         assert!(Song::of(&Track::local("a.mp3".into())).is_none());
+    }
+    #[test]
+    fn links_lead_to_one_session() {
+        assert_eq!(
+            link("ABCDEFGH"),
+            "https://blesseduglygod.github.io/ghoul-bus-wiki/_discord/join/?secret=ABCDEFGH"
+        );
+        for good in ["ghoulcloud://join/ABCDEFGH", "ghoulcloud://join/abcdefgh/"] {
+            assert_eq!(joined(good).as_deref(), Some("ABCDEFGH"));
+        }
+        for bad in [
+            "ghoulcloud://join/",
+            "ghoulcloud://join/ABC",
+            "ghoulcloud://join/ABCDEFG\"",
+            "ghoulcloud://open/ABCDEFGH",
+            "--resume",
+        ] {
+            assert!(joined(bad).is_none(), "{bad}");
+        }
     }
     #[test]
     fn questions_in_the_servers_words() {

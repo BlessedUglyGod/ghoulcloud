@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "ghoul-desk-ui-check"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "egui",
  "ghoulcloud",
@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "ghoulcloud"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "base64 0.22.1",
  "eframe",
