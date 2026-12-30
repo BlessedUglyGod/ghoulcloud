@@ -20,6 +20,9 @@ pub const APP_ID: &str = match option_env!("GHOULCLOUD_DISCORD_APP") {
 /// Where the button of every card leads: the page people get the app from.
 pub const PAGE: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcloud";
 
+/// Where the cover leads.
+pub const SOURCE: &str = "https://github.com/BlessedUglyGod/ghoulcloud";
+
 /// The picture of the app, by address: nothing has to be uploaded to Discord for it.
 pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/ghoulcloud-paw.png";
 
@@ -134,6 +137,8 @@ pub struct Playing {
     pub artist: String,
     /// Only a public https picture can be shown. Pictures inside local files stay on this PC.
     pub cover_url: Option<String>,
+    /// The page of the track on SoundCloud.
+    pub link: Option<String>,
     /// Unix milliseconds at which position zero would have been.
     pub started_ms: u64,
     pub length_ms: Option<u64>,
@@ -188,8 +193,11 @@ pub fn room_activity(now: Option<&Playing>, room: &Room, prefs: &Prefs, russian:
     if let Some(all) = a.as_object_mut() {
         all.remove("buttons");
     }
-    a["details_url"] = json!(PAGE);
-    a["assets"]["large_url"] = json!(PAGE);
+    // Without a track the first line is the name of the app.
+    if a.get("details_url").is_none() {
+        a["details_url"] = json!(SOURCE);
+    }
+    a["assets"]["large_url"] = json!(SOURCE);
     // The label of the group must not give the code away.
     use sha2::Digest;
     let id: String = sha2::Sha256::digest(&room.code)[..12]
@@ -238,6 +246,9 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
     if prefs.share_track {
         if let Some(t) = line(&now.title) {
             a["details"] = json!(t);
+            let link = now.link.as_deref();
+            let link = link.and_then(crate::catalog::official_track_url);
+            a["details_url"] = json!(link.map_or(SOURCE.into(), |u| u.to_string()));
         }
         if let Some(t) = line(&now.artist) {
             a["state"] = json!(t);
@@ -250,6 +261,7 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
             a["assets"]["large_image"] = json!(url.as_str());
         }
     }
+    a["assets"]["large_url"] = json!(SOURCE);
     let label = if russian {
         "Скачать NullCloud"
     } else {
@@ -325,6 +337,7 @@ mod tests {
             title: "Night bus".into(),
             artist: "Fixture".into(),
             cover_url: None,
+            link: Some("https://soundcloud.com/fixture/night-bus".into()),
             started_ms: 1_000_000,
             length_ms: Some(90_000),
         }
@@ -403,7 +416,10 @@ mod tests {
         assert_eq!(a["secrets"]["join"], "ABCDEFGH");
         assert_eq!(a["party"]["size"], json!([2, 8]));
         assert!(!a["party"].to_string().contains("ABCDEFGH"));
-        assert_eq!(a["details_url"], PAGE);
+        assert_eq!(a["details_url"], "https://soundcloud.com/fixture/night-bus");
+        assert_eq!(a["assets"]["large_url"], SOURCE);
+        let empty = room_activity(None, &room, &p, true);
+        assert_eq!(empty["details_url"], SOURCE);
         let mut now = song();
         now.cover_url = Some("https://i1.sndcdn.com/art.jpg".into());
         let a = room_activity(Some(&now), &room, &p, true);
@@ -451,7 +467,7 @@ mod tests {
             ..Prefs::default()
         };
         let text = activity(&now, &p, false).to_string();
-        for secret in ["Night bus", "Fixture", "sndcdn"] {
+        for secret in ["Night bus", "Fixture", "sndcdn", "night-bus"] {
             assert!(!text.contains(secret), "{secret}");
         }
     }

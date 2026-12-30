@@ -176,13 +176,24 @@ impl App {
                                 self.follow_button(ui, p, urn);
                             }
                             self.call_button(ui, p, urn);
+                            let mix = if me {
+                                tr(l, "My station", "Моя станция")
+                            } else {
+                                tr(l, "Mix tastes", "Смешать вкусы")
+                            };
+                            if button(ui, mix, p, me).clicked() {
+                                self.station_trouble.clear();
+                                self.open_station(&format!("{}{urn}", ghoulcloud::catalog::MIX));
+                            }
+                            // SoundCloud has a station only for those who publish something.
                             let number = urn.rsplit(':').next().unwrap_or_default();
                             let station = format!(
                                 "{}artist-stations:{number}",
                                 ghoulcloud::catalog::STATIONS
                             );
                             let name = tr(l, "Station of this artist", "Станция автора");
-                            if button(ui, name, p, false).clicked() {
+                            let artist = !me && x.tracks.is_some_and(|n| n > 0);
+                            if artist && button(ui, name, p, false).clicked() {
                                 self.station_trouble.clear();
                                 self.open_station(&station);
                             }

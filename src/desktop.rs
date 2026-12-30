@@ -117,6 +117,10 @@ fn playing(d: &Deck) -> Option<ghoulcloud::presence::Playing> {
             t.artist.clone()
         },
         cover_url: t.cover_url.clone(),
+        link: match &t.source {
+            Source::SoundCloud(link) => Some(link.clone()),
+            _ => None,
+        },
         started_ms: unix_ms().saturating_sub(d.position().as_millis() as u64),
         length_ms: d.length.map(|n| n.as_millis() as u64),
     })

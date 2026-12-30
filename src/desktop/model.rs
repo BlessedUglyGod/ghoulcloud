@@ -184,6 +184,8 @@ struct App {
     naming: bool,
     playlist_rename: Option<(usize, String)>,
     pending_playlist_delete: Option<usize>,
+    /// The same for a playlist on SoundCloud, by its name there.
+    pending_cloud_delete: Option<String>,
     /// Edit Menu mode, and the entry that is being dragged with the pointer offset inside it.
     menu_edit: bool,
     menu_drag: Option<(ghoulcloud::Nav, f32)>,
@@ -296,6 +298,7 @@ impl App {
             naming: false,
             playlist_rename: None,
             pending_playlist_delete: None,
+            pending_cloud_delete: None,
             menu_edit: false,
             menu_drag: None,
             status: String::new(),

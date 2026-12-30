@@ -6,7 +6,7 @@ use std::{
     collections::VecDeque,
     io::Read,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
         mpsc, Arc,
     },
     thread,
@@ -24,6 +24,8 @@ use symphonia::core::{
 
 /// Decoded packets in store, 21 to 26 ms each.
 const AHEAD: usize = 420;
+/// So many are there before the first one sounds: a slow network is not heard right after a start.
+const FIRST: usize = 40;
 
 /// The pieces as one endless file, fetched when the decoder gets there.
 struct Tape {
@@ -65,8 +67,27 @@ pub(super) struct Live {
     at: usize,
     channels: u16,
     rate: u32,
+    /// Four frames in a row, the sound is between the second and the third, `part` of the way.
+    near: [Frame; 4],
+    part: f64,
+    /// How many of them were there at the start, and how many came after the end.
+    ahead: u8,
+    ended: u8,
+    /// The frame that goes out, and how many of its samples are left.
+    frame: Frame,
+    out: usize,
+    gained: f64,
+    told: Arc<Drift>,
     starved: Arc<AtomicU64>,
     broken: Arc<AtomicBool>,
+}
+const WIDEST: usize = 8;
+type Frame = [f32; WIDEST];
+/// Asked for: how much faster or slower, in millionths. Done: frames gained that way, as f64 bits.
+#[derive(Default)]
+struct Drift {
+    want: AtomicI32,
+    done: AtomicU64,
 }
 /// What the deck needs to know about a stream after the sink has swallowed it.
 #[derive(Clone)]
@@ -74,8 +95,18 @@ pub(super) struct Pulse {
     starved: Arc<AtomicU64>,
     broken: Arc<AtomicBool>,
     per_second: f64,
+    rate: f64,
+    drift: Arc<Drift>,
 }
 impl Pulse {
+    /// A little faster or slower, to meet the others without a gap. One per cent is not heard.
+    pub(super) fn nudge(&self, millionths: i32) {
+        self.drift.want.store(millionths, Ordering::Relaxed);
+    }
+    /// Seconds of the track that went by on top of the time that passed.
+    pub(super) fn gained(&self) -> f64 {
+        f64::from_bits(self.drift.done.load(Ordering::Relaxed)) / self.rate
+    }
     /// Silence that was put in while the network was late. It is not part of the track.
     pub(super) fn waited(&self) -> Duration {
         Duration::from_secs_f64(self.starved.load(Ordering::Relaxed) as f64 / self.per_second)
@@ -85,7 +116,7 @@ impl Pulse {
     }
 }
 impl Live {
-    /// Returns when the first sound is decoded. Runs on a loader thread, never on the deck's own.
+    /// Returns when the first second is decoded. Runs on a loader thread, never on the deck's own.
     pub(super) fn open(list: Arc<Playlist>, from: f32) -> Result<Self, String> {
         const BAD: &str = "SoundCloud sent an unknown stream";
         let (first, inside) = list.at(from);
@@ -140,7 +171,8 @@ impl Live {
                     return fail(BAD);
                 };
                 let mut skip: Option<usize> = None;
-                let mut spoke = false;
+                let mut spoke = 0;
+                let mut known = (0, 0);
                 while let Ok(packet) = format.next_packet() {
                     if packet.track_id() != track {
                         continue;
@@ -160,58 +192,153 @@ impl Live {
                     if from == b.len() {
                         continue;
                     }
-                    if !spoke {
-                        spoke = true;
-                        let _ = told.send(Ok((channels as u16, spec.rate)));
-                    }
+                    known = (channels as u16, spec.rate);
                     // The deck let go of this stream: stop loading at once.
                     if tx.send(b.samples()[from..].to_vec()).is_err() {
                         return;
                     }
+                    spoke += 1;
+                    if spoke == FIRST {
+                        let _ = told.send(Ok(known));
+                    }
                 }
-                if !spoke {
+                if spoke == 0 {
                     fail(BAD);
+                } else if spoke < FIRST {
+                    let _ = told.send(Ok(known));
                 }
             })
             .map_err(|e| e.to_string())?;
         let (channels, rate) = format.recv().map_err(|_| BAD.to_string())??;
-        Ok(Self {
+        if channels == 0 || channels as usize > WIDEST {
+            return Err(BAD.into());
+        }
+        Ok(Self::of(rx, channels, rate, broken))
+    }
+    fn of(rx: mpsc::Receiver<Vec<f32>>, channels: u16, rate: u32, broken: Arc<AtomicBool>) -> Self {
+        Self {
             rx,
             now: vec![],
             at: 0,
             channels,
             rate,
+            near: [[0.; WIDEST]; 4],
+            part: 0.,
+            ahead: 0,
+            ended: 0,
+            frame: [0.; WIDEST],
+            out: 0,
+            gained: 0.,
+            told: Arc::default(),
             starved: Arc::default(),
             broken,
-        })
+        }
     }
     pub(super) fn pulse(&self) -> Pulse {
         Pulse {
             starved: self.starved.clone(),
             broken: self.broken.clone(),
             per_second: self.rate as f64 * self.channels as f64,
+            rate: self.rate as f64,
+            drift: self.told.clone(),
         }
+    }
+}
+enum Next {
+    Frame(Frame),
+    Late,
+    End,
+}
+impl Live {
+    fn fetch(&mut self) -> Next {
+        let n = self.channels as usize;
+        while self.at + n > self.now.len() {
+            match self.rx.try_recv() {
+                Ok(v) => (self.now, self.at) = (v, 0),
+                Err(mpsc::TryRecvError::Empty) => return Next::Late,
+                Err(mpsc::TryRecvError::Disconnected) => return Next::End,
+            }
+        }
+        let mut f = [0.; WIDEST];
+        f[..n].copy_from_slice(&self.now[self.at..self.at + n]);
+        self.at += n;
+        Next::Frame(f)
+    }
+    /// One frame further in the track. False: it is not there yet, nothing has changed.
+    fn step(&mut self) -> bool {
+        let next = match self.fetch() {
+            Next::Frame(f) => f,
+            Next::Late => return false,
+            Next::End => {
+                self.ended += 1;
+                [0.; WIDEST]
+            }
+        };
+        self.near.rotate_left(1);
+        self.near[3] = next;
+        true
+    }
+    /// What sounds next. None: the track is over. False: silence, the network is late.
+    fn sound(&mut self) -> Option<bool> {
+        while self.ahead < 3 {
+            if !self.step() {
+                return Some(false);
+            }
+            self.ahead += 1;
+        }
+        while self.part >= 1. {
+            if !self.step() {
+                return Some(false);
+            }
+            self.part -= 1.;
+        }
+        if self.ended >= 3 {
+            return None;
+        }
+        self.frame = self.near[1];
+        if self.part > 0. {
+            let t = self.part as f32;
+            let [a, b, c, d] = self.near;
+            for i in 0..self.channels as usize {
+                // Catmull-Rom through four samples.
+                let (a, b, c, d) = (a[i], b[i], c[i], d[i]);
+                let cube = -0.5 * a + 1.5 * b - 1.5 * c + 0.5 * d;
+                let square = a - 2.5 * b + 2. * c - 0.5 * d;
+                self.frame[i] = ((cube * t + square) * t + 0.5 * (c - a)) * t + b;
+            }
+        }
+        let want = self.told.want.load(Ordering::Relaxed) as f64 / 1e6;
+        let next = if want == 0. && self.part > 0. {
+            // Back to whole frames: from there on every sample is the original one.
+            if self.part > 0.999 {
+                2.
+            } else {
+                self.part + 1.001
+            }
+        } else {
+            self.part + 1. + want
+        };
+        self.gained += next - self.part - 1.;
+        self.part = next;
+        let done = self.gained.to_bits();
+        self.told.done.store(done, Ordering::Relaxed);
+        Some(true)
     }
 }
 impl Iterator for Live {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
         // Called from the sound card's thread: it may never wait for the network.
-        if self.at >= self.now.len() {
-            match self.rx.try_recv() {
-                Ok(v) => {
-                    self.now = v;
-                    self.at = 0;
-                }
-                Err(mpsc::TryRecvError::Empty) => {
-                    self.starved.fetch_add(1, Ordering::Relaxed);
-                    return Some(0.);
-                }
-                Err(mpsc::TryRecvError::Disconnected) => return None,
+        let n = self.channels as usize;
+        if self.out == 0 {
+            if !self.sound()? {
+                self.starved.fetch_add(n as u64, Ordering::Relaxed);
+                self.frame = [0.; WIDEST];
             }
+            self.out = n;
         }
-        self.at += 1;
-        Some(self.now[self.at - 1])
+        self.out -= 1;
+        Some(self.frame[n - 1 - self.out])
     }
 }
 impl rodio::Source for Live {
@@ -245,4 +372,49 @@ pub(super) fn measure(list: Arc<Playlist>) -> Result<String, String> {
         out.push(format!("{got:.1}"));
     }
     Ok(format!("{whole:.1} s, decoded {} s", out.join(" and ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn live(frames: usize) -> (Live, Vec<f32>) {
+        let (tx, rx) = mpsc::sync_channel(9);
+        let v: Vec<f32> = (0..frames * 2).map(|i| (i as f32 * 0.01).sin()).collect();
+        for part in v.chunks(1000) {
+            tx.send(part.to_vec()).unwrap();
+        }
+        (Live::of(rx, 2, 1000, Arc::default()), v)
+    }
+    #[test]
+    fn untouched_sound_is_the_original() {
+        let (l, v) = live(4000);
+        assert_eq!(l.collect::<Vec<_>>(), v);
+    }
+    #[test]
+    fn a_nudge_gains_what_it_says_and_goes_back_to_whole_frames() {
+        let (mut l, _) = live(4000);
+        let p = l.pulse();
+        p.nudge(20_000);
+        l.by_ref().take(2000).for_each(drop);
+        assert!((p.gained() - 0.02).abs() < 0.001, "{}", p.gained());
+        p.nudge(-20_000);
+        l.by_ref().take(4000).for_each(drop);
+        assert!((p.gained() + 0.02).abs() < 0.001, "{}", p.gained());
+        p.nudge(0);
+        l.by_ref().take(2100).for_each(drop);
+        assert_eq!(l.part, 1., "whole again");
+    }
+    #[test]
+    fn silence_does_not_move_the_track() {
+        let (tx, rx) = mpsc::sync_channel(9);
+        let mut l = Live::of(rx, 2, 1000, Arc::default());
+        assert_eq!(l.by_ref().take(10).sum::<f32>(), 0.);
+        assert_eq!(l.pulse().waited(), Duration::from_millis(5));
+        tx.send((1..=8).map(|v| v as f32).collect()).unwrap();
+        drop(tx);
+        assert_eq!(
+            l.collect::<Vec<_>>(),
+            (1..=8).map(|v| v as f32).collect::<Vec<_>>()
+        );
+    }
 }

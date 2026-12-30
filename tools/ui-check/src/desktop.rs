@@ -326,6 +326,9 @@ impl App {
     fn want_logo(&mut self) {}
     fn follow_mark(&mut self, _: &egui::Context) {}
     fn follow_icon(&mut self, _: &egui::Context) {}
+    fn delete_cloud_list(&mut self, urn: String) {
+        self.engine.did(format!("delete {urn}"));
+    }
     fn follow_name(&mut self, _: &egui::Context) {}
     fn pick_mark(&mut self, icon: bool) {
         self.engine.did(format!("pick {icon}"));

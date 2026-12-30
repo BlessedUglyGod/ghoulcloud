@@ -10,6 +10,9 @@ const GONE = 75_000;
 const HOLD = 40_000;
 /** Everybody needs a moment to load before the first sound. */
 const LEAD = 1500;
+/** With company nobody starts before all have loaded, or before this is over. Then it takes a moment to tell them. */
+const HOLDING = 5000;
+const TELL = 450;
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const text = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
@@ -79,12 +82,20 @@ export function together(o) {
     if (was !== `${p.name} ${p.visible} ${p.urn} true`) wake(everybody().filter((u) => u !== user));
     return p;
   }
+  /** Everybody has loaded it, or the last one who had not is gone. */
+  function start(room) {
+    const c = room.now;
+    if (!c?.hold || !Object.keys(room.members).every((u) => c.hold.includes(u))) return;
+    delete c.hold;
+    c.since = Math.min(c.since, now() + TELL);
+  }
   async function leave(user) {
     const p = people.get(user);
     const room = p && rooms.get(p.room);
     if (p) p.room = null;
     if (!room) return;
     delete room.members[user];
+    start(room);
     if (!Object.keys(room.members).length) rooms.delete(room.code);
     await keep(room);
     wake(everybody());
@@ -114,7 +125,8 @@ export function together(o) {
     room.turn++;
     room.failed = [];
     if (room.now) room.past = [...room.past, room.now.track].slice(-50);
-    room.now = t && { track: t, playing: true, at: 0, since: now() + LEAD };
+    const company = Object.keys(room.members).length > 1;
+    room.now = t && { track: t, playing: true, at: 0, since: now() + (company ? HOLDING : LEAD), ...(company && { hold: [] }) };
   }
   function advance(room) {
     const first = room.queue[0];
@@ -194,11 +206,26 @@ export function together(o) {
       const c = room.now;
       if (!c || c.playing === !!b.on) return;
       Object.assign(c, { at: place(room), since: now(), playing: !!b.on });
+      delete c.hold;
     },
     seek(room, b) {
       if (!room.now || b.turn !== room.turn || !at(b.ms, 86_400_000)) return;
-      Object.assign(room.now, { at: b.ms, since: now() });
+      const company = Object.keys(room.members).length > 1;
+      Object.assign(room.now, { at: b.ms, since: now() + (company && room.now.playing ? HOLDING : 0) });
+      if (company && room.now.playing) room.now.hold = [];
+      else delete room.now.hold;
       room.jump = (room.jump ?? 0) + 1;
+    },
+    ready(room, b, user) {
+      if (b.turn !== room.turn || !room.now?.hold || room.now.hold.includes(user)) return;
+      room.now.hold.push(user);
+      start(room);
+    },
+    /** Who listens alone is never corrected: the clock follows them, for those who join later. */
+    here(room, b) {
+      if (b.turn !== room.turn || !room.now?.playing || Object.keys(room.members).length > 1 || !at(b.ms, 86_400_000)) return;
+      Object.assign(room.now, { at: b.ms, since: now() });
+      delete room.now.hold;
     },
     // With the turn a press counts once, even when two people press at the same moment.
     next(room, b) {
@@ -230,7 +257,7 @@ export function together(o) {
       room: room ? {
         code: room.code, rev: room.rev, turn: room.turn, jump: room.jump ?? 0,
         members: Object.entries(room.members).map(([u, m]) => ({ id: m.id, name: m.name, urn: people.get(u)?.urn })),
-        now: room.now && { track: room.now.track, playing: room.now.playing, at: room.now.at, since: room.now.since },
+        now: room.now && { track: room.now.track, playing: room.now.playing, at: room.now.at, since: room.now.since, hold: !!room.now.hold },
         // Playlists travel once, on the way in. Everybody sees their name and how much is left.
         queue: seen === room.rev ? undefined : room.queue.map((i) => (i.tracks
           ? { key: i.key, title: i.title, left: i.tracks.length - i.next, cover: i.tracks[i.next].cover }

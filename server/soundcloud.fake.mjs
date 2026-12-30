@@ -164,6 +164,7 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
       const made = [0, 1, 2].map((i) => ({ ...track('made', i), title: `${w} made track ${i}`, user: { username: `${w} (fixture)` } }));
       if (shelf === 'tracks') return page(made);
       if (shelf === 'likes/tracks') return page(Array.from({ length: people[w] }, (_, i) => track(w, i)).filter((t) => allowed.includes(t.access)));
+      if (shelf === 'reposts/tracks') return page([40, 41].map((i) => ({ ...track(w, i), title: `${w} reposted track ${i}` })));
       if (shelf === 'playlists') return page([{ title: `${w} public list`, permalink_url: `https://soundcloud.com/fixture/sets/${w}`, track_count: 3, tracks: made }]);
       if (shelf === 'followers' || shelf === 'followings') return page(Object.keys(people).filter((x) => x !== w).map(person));
       return say(404, {});
@@ -204,6 +205,7 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
     if (single) return found(single[1]) ? say(200, found(single[1])) : say(404, {});
     const set = /^\/playlists\/soundcloud:playlists:(\d+)(\/tracks)?$/.exec(path);
     const sets = [1, 2, 3].map((n) => ({ urn: `soundcloud:playlists:${n}`, title: `Found list ${n}`, track_count: 5, user: person('bob'), permalink_url: `https://soundcloud.com/fixture/sets/list-${n}` }));
+    if (set && req.method === 'DELETE') { (world.deleted ??= []).push(set[1]); return say(200, { status: 'ok' }); }
     if (set?.[2]) return page([0, 1, 2, 3, 4].map((i) => ({ ...track('list', i + Number(set[1]) * 10), title: `list ${set[1]} track ${i}` })));
     if (set) return say(200, sets[Number(set[1]) - 1]);
     if (path === '/users') return page(Object.keys(people).map(person));
@@ -214,7 +216,7 @@ export function soundcloud(people = { ann: 130, bob: 3, demo: 40 }) {
       return to ? say(302, { status: '302 - Found' }, { location: `https://api.soundcloud.com/${to}` }) : say(404, {});
     }
     if (url.pathname === '/me/playlists') {
-      return page([{ title: `${who} playlist`, permalink_url: `https://soundcloud.com/fixture/sets/${who}`, track_count: 2, tracks: [track(who, 1), track(who, 7)] }]);
+      return page((world.deleted ?? []).includes('77') ? [] : [{ urn: 'soundcloud:playlists:77', title: `${who} playlist`, permalink_url: `https://soundcloud.com/fixture/sets/${who}`, track_count: 2, tracks: [track(who, 1), track(who, 7)] }]);
     }
     if (url.pathname === '/tracks') {
       const q = url.searchParams.get('q') ?? '';

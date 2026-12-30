@@ -412,6 +412,57 @@ impl Session {
             decode_json(response_ok(res, "SoundCloud API")?, "Station")?;
         catalog::provider_station(s).ok_or_else(|| "Station: invalid response".into())
     }
+    /// Likes and reposts of one person, or of two, with tracks close to them in between.
+    /// `mine` are the likes that are known already: every page of them counts.
+    pub fn mix(
+        &mut self,
+        of: &str,
+        me: &str,
+        mine: Vec<Track>,
+        seed: u64,
+    ) -> Result<catalog::Station, String> {
+        use catalog::Shelf::{Likes, Reposts};
+        let mut own = mine;
+        own.extend(
+            self.shelf(me, Reposts, None)
+                .map(|s| s.tracks)
+                .unwrap_or_default(),
+        );
+        let mut piles = vec![own];
+        if of != me {
+            let likes = self.shelf(of, Likes, None);
+            let reposts = self.shelf(of, Reposts, None).map(|s| s.tracks);
+            let mut theirs = likes?.tracks;
+            theirs.extend(reposts.unwrap_or_default());
+            if theirs.is_empty() {
+                return Err("This person has no likes or reposts to show".into());
+            }
+            piles.insert(0, theirs);
+        }
+        if piles.iter().all(Vec::is_empty) {
+            return Err("Like or repost something first, the station is made from that".into());
+        }
+        let first = catalog::mix(piles.clone(), seed, 3);
+        let near = first.iter().filter_map(|t| catalog::track_station(&t.id));
+        let near = near.filter_map(|urn| self.station(&urn).ok());
+        piles.push(near.flat_map(|s| s.tracks.to_vec()).collect());
+        Ok(catalog::Station {
+            urn: format!("{}{of}", catalog::MIX),
+            title: String::new(),
+            tracks: std::sync::Arc::new(catalog::mix(piles, seed, 120)),
+        })
+    }
+    /// Only the listener's own ones, and only after a second press.
+    pub fn delete_list(&mut self, urn: &str) -> Result<(), String> {
+        if !catalog::playlist_urn(urn) {
+            return Err("SoundCloud API: invalid response".into());
+        }
+        let res = self.change(reqwest::Method::DELETE, &format!("/playlists/{urn}"), None)?;
+        if res.status().as_u16() == 404 {
+            return Ok(());
+        }
+        response_ok(res, "SoundCloud API").map(|_| ())
+    }
     /// Daily and weekly selections. A new account may have none of them.
     pub fn picks(&mut self, user: &str) -> Vec<catalog::Station> {
         let (fixed, mixes) = catalog::picks_of(user);

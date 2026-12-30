@@ -733,8 +733,8 @@ impl App {
                 ui,
                 tr(
                     l,
-                    "The button of the card leads to the NullCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead. The name on the card is the one from Appearance above.",
-                    "Кнопка карточки ведёт на страницу NullCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение. Название на карточке берётся из «Вида» выше.",
+                    "On the card the title opens the track on SoundCloud, the cover opens the app on GitHub, and the button leads to the NullCloud page. Discord shows it to other people only, not to you. While you listen together the card invites instead. The name on the card is the one from Appearance above.",
+                    "На карточке название открывает трек на SoundCloud, обложка ведёт на GitHub, а кнопка на страницу NullCloud. Discord показывает её только другим людям, себе ты её не увидишь. Пока открыт общий сеанс, вместо кнопки приглашение. Название на карточке берётся из «Вида» выше.",
                 ),
                 14.,
                 p.soft,

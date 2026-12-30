@@ -83,7 +83,15 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 60] = [
+    const KNOWN: [(&str, &str); 62] = [
+        (
+            "This person has no likes or reposts to show",
+            "У этого человека нет открытых лайков и репостов, мешать не с чем.",
+        ),
+        (
+            "Like or repost something first, the station is made from that",
+            "Сначала лайкни или репостни что-нибудь, станция собирается из этого.",
+        ),
         ("This link leads nowhere", "Эта ссылка никуда не ведёт."),
         (
             "This track cannot be played here",

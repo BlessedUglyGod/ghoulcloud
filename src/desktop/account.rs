@@ -342,10 +342,39 @@ impl App {
     }
     pub(super) fn ask_station(&mut self, urn: &str) {
         let urn = urn.to_owned();
+        let me = self.my_urn().unwrap_or_default().to_owned();
+        let mine = self
+            .account_data
+            .as_ref()
+            .map(|d| d.likes.clone())
+            .unwrap_or_default();
         self.busy.station = self.with_session(move |mut s| {
-            let result = s.station(&urn);
+            let result = match ghoulcloud::catalog::mix_of(&urn) {
+                Some(of) => s.mix(of, &me, mine, unix_ms()),
+                None => s.station(&urn),
+            };
             Event::Station(urn, result, s)
         });
+    }
+    pub(super) fn delete_cloud_list(&mut self, urn: String) {
+        let name = urn.clone();
+        self.ask(
+            move |s| s.delete_list(&name),
+            move |a, r| match r {
+                Ok(()) => {
+                    if let Some(d) = &mut a.account_data {
+                        d.playlists.retain(|p| p.name() != Some(&urn));
+                    }
+                    a.rev += 1;
+                    a.jump(Page::CloudLibrary);
+                    a.say(
+                        "The playlist is deleted on SoundCloud.",
+                        "Плейлист удалён на SoundCloud.",
+                    );
+                }
+                Err(e) => a.status = words(a.state.lang, &e),
+            },
+        );
     }
     pub(super) fn ask_picks(&mut self) {
         let Some(me) = self.my_urn().map(str::to_owned) else {

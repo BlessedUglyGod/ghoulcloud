@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.18.0 · 2026-12-30 · Together without jerks
+- Listening together: everybody loads a track first and then starts at the same moment, after a jump as well. Who joins later starts exactly where the others are. Small differences are met by one per cent of speed instead of a jump, and who listens alone is never corrected.
+- A new track starts with its first second loaded.
+- Mix tastes on somebody's profile: a station from your likes and reposts and theirs, with similar tracks in between. My station on your own. The station of an artist is offered only where there are tracks.
+- Your own SoundCloud playlists can be deleted, after a second press.
+- On the Discord card the title of the track opens it on SoundCloud, the cover opens the app on GitHub.
+
 ## 0.17.0 · 2026-12-27 · Name it yourself
 - The app has no name of its own. Write the first word in Settings, Cloud comes by itself: the window, its title, the shortcut and the Discord card follow. SoundCloud and names that look like it stay refused.
 - Home says once that everything here is yours to choose: name, icon, prints, colors, menu.

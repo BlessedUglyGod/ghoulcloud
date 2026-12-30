@@ -299,7 +299,7 @@ test('together: one queue, one clock, both change it', async (t) => {
   r = (await a('remove', { key: r.queue[0].key })).room;
   assert.deepEqual(r.queue.map((i) => i.track?.title), ['Song 2'], 'the block goes as a whole');
   // Pause keeps the place, play goes on from it.
-  s.later(11_500);
+  s.later(15_000);
   r = (await b('playing', { on: false })).room;
   assert.deepEqual([r.now.playing, r.now.at], [false, 10_000]);
   s.later(5000);
@@ -311,6 +311,33 @@ test('together: one queue, one clock, both change it', async (t) => {
   // One who cannot play waits, a track nobody can play is skipped.
   assert.equal((await a('failed', { turn: r.turn })).room.now.track.title, 'Song 3');
   assert.equal((await b('failed', { turn: r.turn })).room.now.track.title, 'Song 2');
+});
+test('together: a common start', async (t) => {
+  const { s, a, b } = await pair(t);
+  const { room } = await a('open', { name: 'ann' });
+  let r = (await a('add', { items: [{ track: song(1) }], play: true })).room;
+  assert.equal(r.now.hold, false, 'nobody to wait for');
+  s.later(3000);
+  r = (await a('here', { turn: r.turn, ms: 700 })).room;
+  assert.deepEqual([r.now.at, r.jump], [700, 0], 'the clock follows, nobody jumps');
+  await b('join', { code: room.code, name: 'bob' });
+  r = (await a('here', { turn: r.turn, ms: 9000 })).room;
+  assert.equal(r.now.at, 700, 'not in company');
+  const first = await b('add', { items: [{ track: song(2) }], play: true });
+  assert.equal(first.room.now.hold, true);
+  const turn = first.room.turn;
+  s.later(800);
+  assert.equal((await a('ready', { turn })).room.now.hold, true);
+  assert.equal((await a('ready', { turn })).room.now.hold, true, 'one of them, twice');
+  const go = await b('ready', { turn });
+  assert.equal(go.room.now.hold, false);
+  assert.ok(go.room.now.since - go.now <= 450 && go.room.now.since > go.now);
+  const next = (await a('next', { turn })).room;
+  assert.equal(next.now, null);
+  const third = (await a('add', { items: [{ track: song(3) }], play: true })).room;
+  await a('ready', { turn: third.turn });
+  await b('leave');
+  assert.equal((await a('hello')).room.now.hold, false, 'who had not loaded is gone');
 });
 test('together: the list goes on by itself', async (t) => {
   const { a, b } = await pair(t);

@@ -7,6 +7,14 @@ use ghoulcloud::catalog::{Station, STATIONS};
 const TILE: Vec2 = Vec2::new(148., 196.);
 /// What a selection is, in the listener's language. SoundCloud's names stay as they are.
 fn about(l: Language, s: &Station) -> String {
+    if s.urn.starts_with(ghoulcloud::catalog::MIX) {
+        return tr(
+            l,
+            "From likes, reposts and tracks close to them",
+            "Из лайков, репостов и похожих треков",
+        )
+        .into();
+    }
     let kind = s.urn.strip_prefix(STATIONS).unwrap_or_default();
     match kind.split(':').next().unwrap_or_default() {
         "new-for-you" => tr(l, "New every day", "Новое каждый день"),
@@ -149,7 +157,16 @@ impl App {
         if known.is_none() && !self.busy.station && self.station_trouble.is_empty() {
             self.ask_station(urn);
         }
-        let title = known.as_ref().map_or("…", |s| s.title.as_str()).to_owned();
+        let mix = ghoulcloud::catalog::mix_of(urn);
+        let title = match mix {
+            Some(u) if self.my_urn() == Some(u) => tr(l, "My station", "Моя станция").to_owned(),
+            Some(u) => {
+                let who = self.visits.get(u).and_then(|v| v.profile.as_ref());
+                let who = who.map_or("…", |x| x.name.as_str());
+                format!("{} + {who}", tr(l, "Mix tastes: you", "Смешать вкусы: ты"))
+            }
+            None => known.as_ref().map_or("…", |s| s.title.as_str()).to_owned(),
+        };
         pages::head(ui, p, &title, |ui| {
             if button(ui, tr(l, "Back", "Назад"), p, false).clicked() {
                 let page = self.back.pop().unwrap_or(Page::Home);
@@ -159,8 +176,12 @@ impl App {
                 ui.spinner();
             }
             let Some(s) = &known else { return };
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(38.), Sense::hover());
-            self.station_like(ui, r, urn, p);
+            if mix.is_none() {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(38.), Sense::hover());
+                self.station_like(ui, r, urn, p);
+            } else if button(ui, tr(l, "Mix again", "Перемешать"), p, false).clicked() {
+                self.stations.remove(urn);
+            }
             self.share_button(ui, p, &title, &s.tracks);
             if button(ui, tr(l, "Play", "Играть"), p, true).clicked()
                 && !s.tracks.is_empty()

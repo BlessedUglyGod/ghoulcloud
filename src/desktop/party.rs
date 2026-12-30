@@ -7,7 +7,7 @@ use super::{
 };
 use ghoulcloud::{
     flow,
-    together::{Act, Follower, Op, Song, View},
+    together::{Act, Clock, Follower, Op, Song, View},
     Track,
 };
 use serde_json::{json, Value};
@@ -64,7 +64,9 @@ impl Party {
             wake: Box::new(wake),
             me: None,
             view: View::default(),
-            clock: (Instant::now(), 0),
+            clock: Clock::default(),
+            began: Instant::now(),
+            traced: None,
             follower: Follower::default(),
             waiting: false,
             failures: 0,
@@ -130,8 +132,9 @@ struct Worker {
     wake: Box<dyn Fn() + Send>,
     me: Option<Me>,
     view: View,
-    /// The server's time at a moment of ours.
-    clock: (Instant, u64),
+    clock: Clock,
+    began: Instant,
+    traced: Option<Instant>,
     follower: Follower,
     waiting: bool,
     failures: u32,
@@ -151,6 +154,7 @@ impl Worker {
         loop {
             self.listen();
             let wait = match (&self.view.room, self.again) {
+                (Some(_), _) if self.follower.impatient() => Duration::from_millis(15),
                 (Some(_), _) => Duration::from_millis(100),
                 (None, Some(t)) => t.saturating_duration_since(Instant::now()),
                 (None, None) => Duration::from_secs(3600),
@@ -252,7 +256,8 @@ impl Worker {
         match answer {
             Ok(v) => {
                 self.failures = 0;
-                self.clock = (Instant::now(), v.now);
+                let mine = self.began.elapsed().as_millis() as u64;
+                self.clock.heard(v.now, mine);
                 let mut next = self.view.clone();
                 next.take(v);
                 self.settle(next);
@@ -347,13 +352,45 @@ impl Worker {
         };
         let _ = thread::Builder::new().name("similar".into()).spawn(work);
     }
+    /// For the tests with two copies of the app: what was done, and how far apart we are.
+    fn trace(&mut self, room: &ghoulcloud::together::Room, server: u64, act: Option<Act>) {
+        let place = || api::other_profile().and_then(|_| std::env::var_os("GHOULCLOUD_TEST_SYNC"));
+        if act.is_none() && self.traced.is_some_and(|t| t.elapsed().as_millis() < 500) {
+            return;
+        }
+        self.traced = Some(Instant::now());
+        let (Some(file), Some(c)) = (place(), &room.now) else {
+            return;
+        };
+        let at = self.hand.now().at.as_millis() as i64;
+        let due = c.at as i64
+            + if c.playing {
+                server as i64 - c.since as i64
+            } else {
+                0
+            };
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(file)
+        {
+            let _ = writeln!(
+                f,
+                "{server} turn {} at {at} due {due} apart {} {act:?}",
+                room.turn,
+                due - at
+            );
+        }
+    }
     fn follow(&mut self) {
         let Some(room) = self.view.room.clone() else {
             return;
         };
         let now = Instant::now();
-        let server = self.clock.1 + now.duration_since(self.clock.0).as_millis() as u64;
+        let server = self.clock.now(self.began.elapsed().as_millis() as u64);
         let act = self.follower.step(&room, self.hand.now(), server, now);
+        self.trace(&room, server, act);
         let turn = room.turn;
         match act {
             None => {}
@@ -361,9 +398,24 @@ impl Worker {
                 Some(t) => self.hand.load(t, at, play),
                 None => self.ask(Op::Failed { turn }),
             },
+            Some(Act::Prepare { at }) => match room.now.as_ref().and_then(|n| n.track.track()) {
+                Some(t) => self.hand.prepare(t, at),
+                None => self.ask(Op::Failed { turn }),
+            },
+            Some(Act::Play) => self.hand.play(),
+            Some(Act::Nudge(n)) => self.hand.nudge(n),
+            Some(Act::Ready) => self.ask(Op::Ready { turn }),
+            Some(Act::Here { at }) => self.ask(Op::Here {
+                turn,
+                ms: at.as_millis() as u64,
+            }),
             Some(Act::Pause { at }) => {
+                let here = self.hand.now().at;
                 self.hand.pause();
-                self.hand.seek(at);
+                // A jump throws away what is loaded: only when the place is another one.
+                if at.abs_diff(here) > Duration::from_millis(200) {
+                    self.hand.seek(at);
+                }
             }
             Some(Act::Seek { at }) => self.hand.seek(at),
             Some(Act::Clear) => self.hand.stop(),

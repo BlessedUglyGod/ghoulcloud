@@ -658,7 +658,7 @@ impl App {
     }
     fn cloud_playlist_page(&mut self, ui: &mut egui::Ui, p: Palette, i: usize) {
         let l = self.state.lang;
-        let Some((title, url, count)) = self
+        let Some((title, url, count, urn)) = self
             .account_data
             .as_ref()
             .and_then(|d| d.playlists.get(i))
@@ -667,6 +667,7 @@ impl App {
                     pl.title().to_owned(),
                     pl.official_url(),
                     pl.displayed_track_count(),
+                    pl.name().map(str::to_owned),
                 )
             })
         else {
@@ -681,6 +682,9 @@ impl App {
         });
         head(ui, p, &title, |ui| {
             self.share_button(ui, p, &title, &rows);
+            if urn.is_some() && button(ui, tr(l, "Delete", "Удалить"), p, false).clicked() {
+                self.pending_cloud_delete = urn.clone();
+            }
             if let Some(url) = url {
                 if button(
                     ui,
@@ -695,6 +699,30 @@ impl App {
                 }
             }
         });
+        if urn.is_some() && self.pending_cloud_delete == urn {
+            ui.horizontal_wrapped(|ui| {
+                let text = format!(
+                    "{} «{title}», {}: {count}? {}",
+                    tr(
+                        l,
+                        "Delete the playlist on SoundCloud itself:",
+                        "Удалить плейлист на самом SoundCloud:"
+                    ),
+                    tr(l, "tracks", "треков"),
+                    tr(l, "It cannot be brought back.", "Вернуть его нельзя.")
+                );
+                label(ui, text, 14.5, p.text);
+                if button(ui, tr(l, "Delete for good", "Удалить навсегда"), p, true).clicked()
+                {
+                    if let Some(urn) = self.pending_cloud_delete.take() {
+                        self.delete_cloud_list(urn);
+                    }
+                }
+                if button(ui, tr(l, "Keep", "Оставить"), p, false).clicked() {
+                    self.pending_cloud_delete = None;
+                }
+            });
+        }
         if rows.is_empty() {
             empty(
                 ui,

@@ -32,6 +32,8 @@ pub(super) struct Deck {
     pub length: Option<Duration>,
     /// Nothing follows. True: it came to its end. False: it could not be played.
     pub over: Option<bool>,
+    /// The sound is here and waits for Play.
+    pub ready: bool,
     base: Duration,
     since: Option<Instant>,
 }
@@ -81,6 +83,10 @@ enum Cmd {
     Load(Track),
     /// From a place in the track, playing or not.
     LoadAt(Track, Duration, bool),
+    /// Loaded for this place, but silent until Play.
+    Prepare(Track, Duration),
+    /// Millionths faster or slower, streams only.
+    Nudge(i32),
     Play,
     Pause,
     Seek(Duration),
@@ -154,12 +160,22 @@ impl Hand {
             loaded: d.track.is_some(),
             playing: d.playing,
             loading: d.loading,
+            ready: d.ready,
             at: d.position(),
             over: d.over,
         }
     }
     pub(super) fn load(&self, t: Track, at: Duration, play: bool) {
         self.send(Cmd::LoadAt(t, at, play))
+    }
+    pub(super) fn prepare(&self, t: Track, at: Duration) {
+        self.send(Cmd::Prepare(t, at))
+    }
+    pub(super) fn play(&self) {
+        self.send(Cmd::Play)
+    }
+    pub(super) fn nudge(&self, millionths: i32) {
+        self.send(Cmd::Nudge(millionths))
     }
     pub(super) fn pause(&self) {
         self.send(Cmd::Pause)
@@ -212,6 +228,7 @@ impl Engine {
                     pulse: None,
                     list: None,
                     late: Duration::ZERO,
+                    hold: false,
                     offset: Duration::ZERO,
                     notes: note_tx,
                     shared,
@@ -301,6 +318,8 @@ struct Worker {
     pulse: Option<Pulse>,
     list: Option<(String, Arc<Playlist>)>,
     late: Duration,
+    /// The stream that comes is not to start by itself.
+    hold: bool,
     /// Where in the track the current sink began. Files are sought inside the sink instead.
     offset: Duration,
     notes: mpsc::Sender<Note>,
@@ -417,7 +436,21 @@ impl Worker {
                 };
                 self.tell();
             }
+            Cmd::Prepare(t, at) => {
+                self.bad = false;
+                self.fetch(t, at);
+                self.hold = true;
+            }
+            Cmd::Nudge(n) => {
+                if let Some(p) = &self.pulse {
+                    p.nudge(n);
+                }
+            }
             Cmd::Play => {
+                // One that was held back starts now, or as soon as it is here.
+                if std::mem::take(&mut self.hold) && self.sink.is_some() {
+                    self.deck.loading = false;
+                }
                 if self.deck.playing || self.deck.loading {
                     return;
                 }
@@ -589,6 +622,8 @@ impl Worker {
         self.next_turn();
         self.pulse = None;
         self.late = Duration::ZERO;
+        self.hold = false;
+        self.deck.ready = false;
         self.paused_at = None;
         if let Some(s) = self.sink.take() {
             s.stop();
@@ -644,14 +679,20 @@ impl Worker {
         let pulse = live.pulse();
         let sink = self.open_sink()?;
         sink.append(live);
-        sink.play();
-        self.sink = Some(sink);
         self.bad = false;
         self.pulse = Some(pulse);
+        self.offset = self.deck.base;
+        self.deck.ready = true;
+        if self.hold {
+            self.sink = Some(sink);
+            self.tell();
+            return Ok(());
+        }
+        sink.play();
+        self.sink = Some(sink);
         self.deck.playing = true;
         self.deck.loading = false;
         self.deck.since = Some(Instant::now());
-        self.offset = self.deck.base;
         self.tell();
         Ok(())
     }
@@ -707,6 +748,7 @@ impl Worker {
             base: at,
             since: play.then(Instant::now),
             over: None,
+            ready: true,
         };
         self.tell();
         Ok(())
@@ -796,7 +838,9 @@ impl Worker {
     fn clock(&mut self) {
         if let Some(s) = &self.sink {
             let late = self.pulse.as_ref().map_or(Duration::ZERO, Pulse::waited);
-            self.deck.base = self.offset + s.get_pos().saturating_sub(late);
+            let heard = s.get_pos().saturating_sub(late).as_secs_f64();
+            let gained = self.pulse.as_ref().map_or(0., Pulse::gained);
+            self.deck.base = self.offset + Duration::from_secs_f64((heard + gained).max(0.));
             self.deck.since = self.deck.playing.then(Instant::now);
         }
     }

@@ -178,6 +178,7 @@ impl App {
             return;
         }
         self.pending_playlist_delete = None;
+        self.pending_cloud_delete = None;
         self.playlist_rename = None;
         self.leaving = None;
         self.page = page;

@@ -80,6 +80,40 @@ pub struct Station {
     pub title: String,
     pub tracks: std::sync::Arc<Vec<Track>>,
 }
+/// A station the app puts together itself, from what a person likes and reposts. When it is
+/// somebody else, their taste is mixed with the listener's.
+pub const MIX: &str = "mix:";
+pub fn mix_of(urn: &str) -> Option<&str> {
+    urn.strip_prefix(MIX).filter(|u| user_urn(u))
+}
+/// Takes turns between the piles, each in an order of its own. Nothing comes twice.
+pub fn mix(mut piles: Vec<Vec<Track>>, seed: u64, most: usize) -> Vec<Track> {
+    let mut x = seed | 1;
+    for pile in &mut piles {
+        // Hour-long shows and sets would swallow the evening.
+        pile.retain(|t| t.seconds.is_none_or(|n| n <= 900));
+        for i in (1..pile.len()).rev() {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            pile.swap(i, (x % (i as u64 + 1)) as usize);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    while out.len() < most && piles.iter().any(|p| !p.is_empty()) {
+        for pile in &mut piles {
+            while let Some(t) = pile.pop() {
+                if seen.insert(t.id.clone()) {
+                    out.push(t);
+                    break;
+                }
+            }
+        }
+    }
+    out.truncate(most);
+    out
+}
 pub fn station_urn(s: &str) -> bool {
     s.strip_prefix(STATIONS).is_some_and(|n| {
         (1..=100).contains(&n.len())
@@ -578,6 +612,24 @@ pub fn refusal(body: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tastes_take_turns() {
+        let t = |id: &str| Track {
+            id: id.into(),
+            ..Track::local("x.mp3".into())
+        };
+        let pile = |n: char, k: usize| (0..k).map(|i| t(&format!("{n}{i}"))).collect::<Vec<_>>();
+        let mut b = pile('b', 5);
+        b.push(t("a1"));
+        let m = mix(vec![pile('a', 5), b, vec![]], 7, 8);
+        assert_eq!(m.len(), 8);
+        let a = m.iter().filter(|t| t.id.starts_with('a')).count();
+        assert!((3..=5).contains(&a), "{a}");
+        let all: std::collections::HashSet<_> = m.iter().map(|t| &t.id).collect();
+        assert_eq!(all.len(), 8);
+        assert_eq!(mix_of("mix:soundcloud:users:7"), Some("soundcloud:users:7"));
+        assert_eq!(mix_of("mix:soundcloud:users:7/tracks"), None);
+    }
     #[test]
     fn the_reason_of_a_refusal() {
         let far = "<HTML>The Amazon CloudFront distribution is configured to block access from your country.";
