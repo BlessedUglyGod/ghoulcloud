@@ -935,6 +935,42 @@ pub(super) fn artwork(ui: &mut Ui, size: Vec2, p: Palette, index: usize) {
     a.circle_filled(c, k * 0.033, p.card);
 }
 // Screen-printed cassette, not an album or a waveform: truthful decoration even before import.
+/// A cover for what has none: its own two colors, a vinyl's rings and the first letter. The same
+/// name always gets the same one.
+pub(super) fn made_cover(paint: &Painter, r: Rect, name: &str, p: Palette) {
+    let mut n = 0xCBF2_9CE4_8422_2325u64;
+    for b in name.bytes() {
+        n = (n ^ b as u64).wrapping_mul(0x100_0000_01B3);
+    }
+    let hue = |k: f32| egui::ecolor::Hsva::new(k.rem_euclid(1.), 0.5, 0.62, 1.).into();
+    let one: C = hue((n % 360) as f32 / 360.);
+    let two: C = hue((n % 360) as f32 / 360. + 0.09 + (n >> 20 & 7) as f32 * 0.012);
+    let (a, b) = (mix(one, p.card, 0.28), mix(two, p.bg, 0.55));
+    let round = cover_round(r.size());
+    paint.add(material(r, round, 60., &[(0., a), (1., b)]));
+    let clip = paint.with_clip_rect(r.shrink(1.));
+    let at = r.min + r.size() * vec2(0.86, 0.9);
+    for i in 1..6 {
+        let far = r.width() * (0.16 + 0.15 * i as f32);
+        clip.circle_stroke(at, far, Stroke::new(r.width() * 0.012, alpha(C::WHITE, 20)));
+    }
+    let first: String = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .collect();
+    let ink = alpha(C::WHITE, 225);
+    fit(
+        paint,
+        r,
+        &first,
+        r.height() * 0.46,
+        700,
+        ink,
+        Align2::CENTER_CENTER,
+    );
+}
 pub(super) fn cassette(a: &Painter, r: Rect, p: Palette) {
     let sc = (r.width() / 290.).min(r.height() / 179.);
     if sc <= 0. {

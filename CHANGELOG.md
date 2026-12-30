@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.20.1 · 2026-12-30 · No empty covers
+- A playlist shows its own cover, or that of one of its tracks. A track without a cover shows the face of its author, as on SoundCloud.
+- What has neither gets a cover made from its name: two colors of its own and the first letter.
+- Discord gets the large version of every cover, and a new picture for files from this PC.
+
 ## 0.20.0 · 2026-12-30 · Rhythm
 - A rhythm game in a tab of its own. Aim at a circle and hit it on the beat with the left or right mouse button, Z, X or any other key. Four levels with stars, combo, accuracy, a rank, hit sounds, and a counter for every key.
 - It plays with music files from this PC. The rules of SoundCloud do not allow games with its tracks.

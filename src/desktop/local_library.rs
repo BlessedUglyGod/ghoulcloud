@@ -168,29 +168,11 @@ impl App {
             motion::over(ui.painter(), rect, p);
             return;
         }
-        if track.id.starts_with("user:") {
-            // Somebody without a picture: the first letter of the name.
-            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-            let ground = mix(p.card, p.soft, 0.16);
-            ui.painter().rect_filled(r, cover_round(size), ground);
-            let first: String = track
-                .title
-                .chars()
-                .take(1)
-                .flat_map(char::to_uppercase)
-                .collect();
-            let high = size.y * 0.42;
-            fit(
-                ui.painter(),
-                r,
-                &first,
-                high,
-                700,
-                p.soft,
-                egui::Align2::CENTER_CENTER,
-            );
-        } else {
+        if track.title.trim().is_empty() {
             artwork(ui, size, p, index);
+        } else {
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            made_cover(ui.painter(), r, &track.title, p);
         }
         motion::over(ui.painter(), ui.min_rect(), p);
     }

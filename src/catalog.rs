@@ -442,14 +442,14 @@ impl ProviderPlaylist {
         self.user.clone().and_then(provider_user)
     }
     pub fn cover(&self) -> Option<String> {
-        let first = || {
-            self.tracks
-                .as_ref()?
-                .iter()
-                .find_map(|t| t.artwork_url.clone())
-        };
-        let art = self.artwork_url.clone().or_else(first)?;
-        official_artwork_url(&art).map(|u| u.to_string())
+        let own = self.artwork_url.as_deref().and_then(official_artwork_url);
+        let tracks = || self.tracks.iter().flatten();
+        // A real cover of any track is better than the face of the first author.
+        let cover = || tracks().find_map(|t| official_artwork_url(t.artwork_url.as_deref()?));
+        let face = || tracks().find_map(|t| t.picture());
+        let owner = || self.owner().and_then(|x| x.avatar);
+        let own = own.or_else(cover).map(|u| u.to_string());
+        own.or_else(face).or_else(owner)
     }
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -521,6 +521,14 @@ pub fn api_next_url(s: &str, path: &str) -> Option<Url> {
     }
     Some(url)
 }
+impl ProviderTrack {
+    /// The cover, or the face of the author, as SoundCloud itself does it.
+    fn picture(&self) -> Option<String> {
+        let own = self.artwork_url.as_deref().and_then(official_artwork_url);
+        let face = || self.user.clone().and_then(provider_user)?.avatar;
+        own.map(|u| u.to_string()).or_else(face)
+    }
+}
 fn normalize_id(t: &ProviderTrack) -> Option<String> {
     if let Some(urn) = t.urn.as_ref().filter(|v| !v.trim().is_empty()) {
         return Some(urn.clone());
@@ -538,6 +546,7 @@ pub fn provider_track(t: ProviderTrack) -> Option<Track> {
     }
     let id = normalize_id(&t)?;
     let url = official_track_url(t.permalink_url.as_deref()?)?;
+    let picture = t.picture();
     let title = t.title.filter(|s| !s.trim().is_empty())?;
     let author = t.user.clone().and_then(provider_user).map(|u| u.urn);
     Some(Track {
@@ -562,11 +571,7 @@ pub fn provider_track(t: ProviderTrack) -> Option<Track> {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "SoundCloud".into()),
         seconds: t.duration.map(|v| v / 1000),
-        cover_url: t
-            .artwork_url
-            .as_deref()
-            .and_then(official_artwork_url)
-            .map(|u| u.to_string()),
+        cover_url: picture,
         source: Source::SoundCloud(url.to_string()),
     })
 }
@@ -698,6 +703,30 @@ mod tests {
             mixes.last().unwrap(),
             "soundcloud:system-playlists:your-moods:7:6"
         );
+    }
+    #[test]
+    fn nothing_is_left_without_a_picture() {
+        let mut t = fixture();
+        t.artwork_url = None;
+        t.user = serde_json::from_str(
+            r#"{"id":7,"username":"x","avatar_url":"https://i1.sndcdn.com/face-large.jpg"}"#,
+        )
+        .ok();
+        let face = Some("https://i1.sndcdn.com/face-large.jpg".to_string());
+        assert_eq!(provider_track(t.clone()).unwrap().cover_url, face);
+        let mut p = ProviderPlaylist {
+            tracks: Some(vec![t.clone()]),
+            ..Default::default()
+        };
+        assert_eq!(p.cover(), face);
+        let mut other = t.clone();
+        other.artwork_url = Some("https://i1.sndcdn.com/art-large.jpg".into());
+        p.tracks = Some(vec![t.clone(), other]);
+        assert_eq!(p.cover().unwrap(), "https://i1.sndcdn.com/art-large.jpg");
+        p.tracks = None;
+        assert_eq!(p.cover(), None);
+        p.user = t.user;
+        assert_eq!(p.cover(), face);
     }
     #[test]
     fn a_track_brings_its_facts() {

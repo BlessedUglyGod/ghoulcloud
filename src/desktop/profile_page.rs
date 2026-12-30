@@ -253,7 +253,7 @@ impl App {
         let lists: Vec<_> = s
             .lists
             .iter()
-            .map(|x| (x.title().to_owned(), x.displayed_track_count()))
+            .map(|x| (x.title().to_owned(), x.displayed_track_count(), x.cover()))
             .collect();
         if tracks.is_empty() && people.is_empty() && lists.is_empty() && more.is_none() {
             pages::empty(ui, p, tr(l, "Nothing here.", "Здесь пусто."), "");
@@ -262,14 +262,14 @@ impl App {
             self.share_button(ui, p, &title, &tracks);
             self.rows(ui, p, &tracks);
         }
-        for (i, (name, n)) in lists.iter().enumerate() {
+        for (i, (name, n, picture)) in lists.iter().enumerate() {
             let about = format!("{}: {n}", tr(l, "Tracks", "Треков"));
             let cover = Track {
                 id: format!("set:{urn}:{i}"),
                 title: name.clone(),
                 artist: String::new(),
                 seconds: None,
-                cover_url: None,
+                cover_url: picture.clone(),
                 source: Source::Demo,
                 facts: Default::default(),
             };

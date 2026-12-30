@@ -24,7 +24,7 @@ pub const PAGE: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/#ghoulcl
 pub const SOURCE: &str = "https://github.com/BlessedUglyGod/ghoulcloud";
 
 /// The picture of the app, by address: nothing has to be uploaded to Discord for it.
-pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/ghoulcloud-paw.png";
+pub const ICON: &str = "https://blesseduglygod.github.io/ghoul-bus-wiki/assets/nullcloud-cover.png";
 
 /// Off until the listener turns it on. No Discord account data or token is ever stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,7 +258,8 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
             .as_deref()
             .and_then(crate::catalog::official_artwork_url)
         {
-            a["assets"]["large_image"] = json!(url.as_str());
+            // The address in the answer is a small picture, the same place has a larger one.
+            a["assets"]["large_image"] = json!(url.as_str().replace("-large.", "-t500x500."));
         }
     }
     a["assets"]["large_url"] = json!(SOURCE);
