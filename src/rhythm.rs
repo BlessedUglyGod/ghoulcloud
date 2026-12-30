@@ -1,7 +1,8 @@
 //! The rhythm game without a window or a sound card: finding the beats in a piece of music, laying
-//! circles out for them, and judging the presses. Works on music files of the listener only.
+//! circles out for them, and judging the presses. For a track of SoundCloud only its loudness
+//! picture and the listener's own taps are used, never its sound.
 use serde::{Deserialize, Serialize};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 /// The field the circles lie on, whatever the window is.
 pub const WIDE: f32 = 512.;
@@ -42,6 +43,55 @@ pub struct Chart {
     pub shared: String,
     /// Somebody else made it.
     pub by: String,
+    /// The track itself when it is one of SoundCloud. Such a rhythm stays on this PC.
+    pub of: Option<Box<crate::Track>>,
+}
+impl Chart {
+    /// From a file somebody sent. Nothing in it is trusted.
+    pub fn read(text: &str) -> Option<Self> {
+        let mut c: Self = serde_json::from_str(text).ok()?;
+        let t = c.of.as_deref_mut()?;
+        let crate::Source::SoundCloud(url) = &t.source else {
+            return None;
+        };
+        crate::catalog::official_track_url(url)?;
+        t.facts.wave = t
+            .facts
+            .wave
+            .take()
+            .filter(|w| crate::catalog::official_wave_url(w).is_some());
+        t.cover_url = t
+            .cover_url
+            .take()
+            .filter(|w| crate::catalog::official_artwork_url(w).is_some());
+        let urn = t.id.strip_prefix("soundcloud:tracks:")?;
+        let fine = !urn.is_empty() && urn.len() < 25 && urn.bytes().all(|b| b.is_ascii_digit());
+        let order = c.hits.windows(2).all(|w| w[0].ms < w[1].ms);
+        let some = (4..=6000).contains(&c.hits.len());
+        let keys = c
+            .hits
+            .iter()
+            .all(|h| (1..=8).contains(&h.keys) && h.force <= 100);
+        let words = [&t.title, &t.artist, &c.by]
+            .iter()
+            .all(|s| s.chars().count() <= 200);
+        if !(fine && order && some && keys && words) || !c.bpm.is_finite() {
+            return None;
+        }
+        (c.track, c.title, c.artist) = (t.id.clone(), t.title.clone(), t.artist.clone());
+        (c.best, c.played, c.shared) = ([0; 4], 0, String::new());
+        Some(c)
+    }
+}
+/// What a hit sounds like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kit {
+    /// A mechanical keyboard.
+    #[default]
+    Keys,
+    /// A soft low drum.
+    Soft,
+    Wood,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Level {
@@ -79,6 +129,11 @@ pub struct Settings {
     /// Milliseconds from the deck to the ear.
     pub lag: i32,
     pub sounds: bool,
+    pub kit: Kit,
+    /// Loudness of the hits in per cent, apart from the music.
+    pub loud: u8,
+    /// Tracks of SoundCloud too. Nothing is on before the listener says so.
+    pub cloud: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -86,6 +141,9 @@ impl Default for Settings {
             level: Level::Normal,
             lag: 30,
             sounds: true,
+            kit: Kit::Keys,
+            loud: 60,
+            cloud: false,
         }
     }
 }
@@ -372,6 +430,99 @@ pub fn recorded(presses: &[(u32, u16)]) -> Vec<Hit> {
 pub struct Ear {
     pub flux: Vec<f32>,
 }
+/// A steady beat through the whole track from a few taps. The picture of the loudness, when there
+/// is one, says exactly how long a beat is and where the music rests.
+pub fn steady(taps: &[u32], length: u32, wave: Option<&[u8]>) -> Option<(f32, Vec<Hit>)> {
+    if taps.len() < 4 {
+        return None;
+    }
+    let (mean, middle, beat) = line_through(taps);
+    if !(180. ..=2500.).contains(&beat) {
+        return None;
+    }
+    let ear = wave.map(|w| Ear::seen(w, length));
+    let seen = ear.as_ref().and_then(|e| e.near(beat / 10., 0.03));
+    let seen = seen.filter(|(_, clear)| *clear).map(|(period, _)| period);
+    let beat = seen.map_or_else(
+        || {
+            // Most music that keeps a beat has a whole number of them in a minute.
+            let bpm = 60_000. / beat;
+            let whole = bpm.round();
+            60_000.
+                / if (bpm / whole - 1.).abs() < 0.012 {
+                    whole
+                } else {
+                    bpm
+                }
+        },
+        |period| period * 10.,
+    );
+    let first = (mean - middle * beat).rem_euclid(beat);
+    Some((60_000. / beat, grid(first, beat, length, wave)))
+}
+/// Circles on every beat where music is, the places between for the harder levels.
+fn grid(first: f32, beat: f32, length: u32, wave: Option<&[u8]>) -> Vec<Hit> {
+    let mean = |w: &[u8]| w.iter().map(|v| *v as f32).sum::<f32>() / w.len().max(1) as f32;
+    let rises = |w: &[u8]| -> Vec<u8> {
+        let steps = w.windows(2).map(|v| v[1].saturating_sub(v[0]));
+        std::iter::once(0).chain(steps).collect()
+    };
+    let seen = wave
+        .filter(|w| !w.is_empty())
+        .map(|w| (w, mean(w), rises(w)));
+    let mut out = vec![];
+    for i in 0.. {
+        let ms = first + beat * i as f32 / 4.;
+        if ms >= length as f32 {
+            break;
+        }
+        let base = match i % 16 {
+            0 => 80,
+            8 => 70,
+            4 | 12 => 55,
+            2 | 6 | 10 | 14 => 30,
+            _ => 10,
+        };
+        // How much louder it gets right here, and whether there is any music at all.
+        let mut jump = 0;
+        if let Some((w, usual, rise)) = &seen {
+            let at = (ms / length.max(1) as f32 * w.len() as f32) as usize;
+            let part = |by: usize| at.saturating_sub(by).min(w.len())..(at + by + 1).min(w.len());
+            if w[part(3)].iter().all(|v| (*v as f32) < usual * 0.25) {
+                continue;
+            }
+            jump = rise[part(1)].iter().copied().max().unwrap_or(0) as i32;
+        }
+        // Between the beats only where something sounds. Without a picture: a run before the bar turns.
+        let there = match i % 4 {
+            0 => true,
+            2 => jump > 20 || seen.is_none(),
+            _ => jump > 45 || seen.is_none() && i % 16 > 12,
+        };
+        if there {
+            out.push(Hit {
+                ms: ms as u32,
+                force: (base + jump / 6).min(100) as u8,
+                keys: 1,
+            });
+        }
+    }
+    out
+}
+/// The mean of the taps, the middle of their numbers, and the length of a beat.
+fn line_through(taps: &[u32]) -> (f32, f32, f32) {
+    let n = taps.len() as f32;
+    let (mx, my) = (
+        (n - 1.) / 2.,
+        taps.iter().map(|t| *t as f32).sum::<f32>() / n,
+    );
+    let (mut up, mut down) = (0., 0.);
+    for (i, t) in taps.iter().enumerate() {
+        up += (i as f32 - mx) * (*t as f32 - my);
+        down += (i as f32 - mx).powi(2);
+    }
+    (my, mx, up / down)
+}
 const STEP: f32 = 0.01;
 const SIZE: usize = 1024;
 fn fft(re: &mut [f32], im: &mut [f32], turns: &[(f32, f32)]) {
@@ -458,6 +609,64 @@ impl Ear {
             flux.push(all);
         }
         Some(Self { flux })
+    }
+    /// The same from the picture of the loudness: a column is about a tenth of a second.
+    pub fn seen(wave: &[u8], length: u32) -> Self {
+        let frames = length as usize / 10;
+        let wide = frames as f32 / wave.len().max(1) as f32;
+        let mut flux = vec![0.; frames];
+        for (i, w) in wave.windows(2).enumerate() {
+            let rise = w[1].saturating_sub(w[0]) as f32;
+            let from = ((i + 1) as f32 * wide) as usize;
+            let to = ((i + 2) as f32 * wide) as usize;
+            for f in flux.iter_mut().take(to.max(from + 1)).skip(from) {
+                *f = rise;
+            }
+        }
+        Self { flux }
+    }
+    /// The length of a beat within `by` of this one, both in frames, and whether it stands out.
+    fn near(&self, rough: f32, by: f32) -> Option<(f32, bool)> {
+        let (mut best, mut sum, mut n) = ((0., rough), 0., 0.);
+        let mut period = rough * (1. - by);
+        while period <= rough * (1. + by) {
+            let v = self.best_start(period).0;
+            if v > best.0 {
+                best = (v, period);
+            }
+            (sum, n) = (sum + v, n + 1.);
+            period += 0.01;
+        }
+        (best.0 > 0.).then_some((best.1, best.0 > sum / n * 1.2))
+    }
+    /// A rhythm from the picture alone. `says`: beats a minute as SoundCloud knows them, often one off.
+    pub fn guess(wave: &[u8], length: u32, says: Option<u32>) -> (f32, Vec<Hit>) {
+        let ear = Self::seen(wave, length);
+        let told = says.filter(|n| (50..=230).contains(n));
+        let told = told.and_then(|n| ear.near(6000. / n as f32, 1.6 / n as f32));
+        let Some(bpm) = told.map(|t| 6000. / t.0).or(ear.tempo().map(|t| t.0)) else {
+            return (0., ear.peaks());
+        };
+        let whole = bpm.round();
+        let bpm = if (bpm - whole).abs() < 0.06 {
+            whole
+        } else {
+            bpm
+        };
+        let beat = 60_000. / bpm;
+        let first = ear.best_start(beat / 10.).1 * 10.;
+        // A column rises when the sound is somewhere in it, not only at its start.
+        let first = (first + ear.lean(beat / 10.)).rem_euclid(beat);
+        (bpm, grid(first, beat, length, Some(wave)))
+    }
+    /// The best start of a comb is the edge of a plateau: its middle is what is wanted.
+    fn lean(&self, period: f32) -> f32 {
+        let (top, from) = self.best_start(period);
+        let mut to = from;
+        while to < from + period * 0.5 && self.comb(period, to) > top * 0.92 {
+            to += 0.5;
+        }
+        (to - from) * 5.
     }
     fn around(&self, i: usize, by: usize) -> &[f32] {
         &self.flux[i.saturating_sub(by)..(i + by + 1).min(self.flux.len())]
@@ -606,18 +815,8 @@ impl Ear {
         if taps.len() < 4 {
             return None;
         }
-        let n = taps.len() as f32;
         // A straight line through the taps: its slope is the length of a beat.
-        let (mx, my) = (
-            (n - 1.) / 2.,
-            taps.iter().map(|t| *t as f32).sum::<f32>() / n,
-        );
-        let (mut up, mut down) = (0., 0.);
-        for (i, t) in taps.iter().enumerate() {
-            up += (i as f32 - mx) * (*t as f32 - my);
-            down += (i as f32 - mx).powi(2);
-        }
-        let beat = up / down;
+        let (my, mx, beat) = line_through(taps);
         if !(180. ..=2500.).contains(&beat) {
             return None;
         }
@@ -690,20 +889,53 @@ impl Ear {
     }
 }
 
-/// A soft wooden knock for a hit. `grade` 0 is the brightest.
-pub fn knock(rate: u32, grade: u8) -> Vec<f32> {
-    let tone = [880., 660., 495., 140.][grade.min(3) as usize];
-    let n = rate as usize * if grade == 3 { 9 } else { 7 } / 100;
+/// A short sound for a hit. `grade` 0 is the brightest, 3 a slip. Every key has a tone of its own,
+/// so a rhythm on several keys sounds like a small drum part.
+pub fn knock(rate: u32, grade: u8, kit: Kit, key: u16) -> Vec<f32> {
+    let grade = grade.min(3) as usize;
+    let tone = 2f32.powf([0., 3., -2., 5., 7., -4., 2.][key as usize % 7] / 12.);
+    let mut dice = Dice(key as u64 * 7919 + 77);
+    let ring = |hz: f32, fall: f32, t: f32| (TAU * hz * t).sin() * (-t * fall).exp();
+    let seconds = [0.13, 0.17, 0.09][kit as usize];
+    let n = (rate as f32 * seconds) as usize;
     (0..n)
         .map(|i| {
             let t = i as f32 / rate as f32;
-            let rise = (t * 1500.).min(1.);
-            let body = (TAU * tone * t).sin() * (-t * 52.).exp();
-            let air = (TAU * tone * 2.76 * t).sin() * (-t * 120.).exp() * 0.35;
+            let v = match kit {
+                _ if grade == 3 => ring(140., 45., t) * 0.8,
+                Kit::Keys => {
+                    let hiss = dice.roll() * 2. - 1.;
+                    // The key goes down, touches the plate, and comes up again.
+                    let down = hiss * (-t * 900.).exp() * 0.55
+                        + ring(2900. * tone, 420., t) * 0.35
+                        + ring(1150. * tone, 210., t) * 0.45
+                        + ring(310. * tone, 75., t) * 0.5;
+                    let u = t - 0.062;
+                    let up = if u > 0. {
+                        hiss * (-u * 1300.).exp() * 0.16 + ring(3600. * tone, 520., u) * 0.12
+                    } else {
+                        0.
+                    };
+                    // A great hit gets the drum under it.
+                    let drum = if grade == 0 { boom(t, tone) * 0.55 } else { 0. };
+                    (down + up) * [1., 0.95, 0.8][grade] + drum
+                }
+                Kit::Soft => boom(t, tone) * [1., 0.85, 0.65][grade],
+                Kit::Wood => {
+                    let hz = [880., 660., 495.][grade] * tone;
+                    ring(hz, 52., t) + ring(hz * 2.76, 120., t) * 0.35
+                }
+            };
+            let rise = (t * 2500.).min(1.);
             let end = 1. - i as f32 / n as f32;
-            (body + air) * rise * end * 0.42 * (PI * 0.5).sin()
+            v * rise * end * 0.5
         })
         .collect()
+}
+/// Pum: a tone that falls.
+fn boom(t: f32, tone: f32) -> f32 {
+    let turn = 62. * tone * t + (1. - (-t * 34.).exp()) * 120. * tone / 34.;
+    (TAU * turn).sin() * (-t * 24.).exp()
 }
 
 #[cfg(test)]
@@ -789,6 +1021,45 @@ mod tests {
         assert!(ear.follow(&[5, 6, 7, 8]).is_none());
     }
     #[test]
+    fn a_rhythm_from_a_file_is_not_trusted() {
+        let of = |id: &str, url: &str| crate::Track {
+            id: id.into(),
+            title: "Night Bus".into(),
+            artist: "Fixture".into(),
+            seconds: Some(60),
+            cover_url: Some("https://evil.example/a.jpg".into()),
+            source: crate::Source::SoundCloud(url.into()),
+            facts: Default::default(),
+        };
+        let good = Chart {
+            hits: (1..9).map(|i| hit(i * 500)).collect(),
+            shared: "somebody".into(),
+            of: Some(Box::new(of(
+                "soundcloud:tracks:7",
+                "https://soundcloud.com/a/b",
+            ))),
+            ..Chart::default()
+        };
+        let read = |c: &Chart| Chart::read(&serde_json::to_string(c).unwrap());
+        let c = read(&good).unwrap();
+        assert_eq!(
+            (c.track.as_str(), c.title.as_str()),
+            ("soundcloud:tracks:7", "Night Bus")
+        );
+        assert!(c.shared.is_empty() && c.of.unwrap().cover_url.is_none());
+        for (id, url) in [
+            ("soundcloud:tracks:7/../x", "https://soundcloud.com/a/b"),
+            ("soundcloud:tracks:7", "https://evil.example/a/b"),
+        ] {
+            let of = Some(Box::new(of(id, url)));
+            assert!(read(&Chart { of, ..good.clone() }).is_none());
+        }
+        let mut turned = good.clone();
+        turned.hits.reverse();
+        assert!(read(&turned).is_none() && Chart::read("[]").is_none());
+        assert!(read(&Chart { of: None, ..good }).is_none());
+    }
+    #[test]
     fn keys_pressed_together_are_one_hit() {
         let h = recorded(&[(1000, 90), (1012, 88), (1015, 90), (1400, 1), (1020, 1)]);
         assert_eq!(h.len(), 2);
@@ -864,12 +1135,68 @@ mod tests {
         assert!((r.accuracy() - 450. / 1200.).abs() < 0.001);
         assert_eq!((r.rank(), r.longest, r.slip()), ("D", 2, None));
     }
+    /// What SoundCloud would draw: 1800 columns, the loudest moment of each.
+    fn picture(sound: &[f32]) -> Vec<u8> {
+        let wide = sound.len() as f32 / 1800.;
+        let column = |i: usize| {
+            let part = &sound[(i as f32 * wide) as usize..((i + 1) as f32 * wide) as usize];
+            (part.iter().fold(0f32, |a, v| a.max(v.abs())) * 200.).min(255.) as u8
+        };
+        (0..1800).map(column).collect()
+    }
+    #[test]
+    fn a_picture_of_the_loudness_is_enough_for_a_steady_beat() {
+        for (bpm, start) in [(128., 0.41), (93., 1.3), (140., 0.2)] {
+            let (sound, beats) = music(bpm, 180., start);
+            let wave = picture(&sound);
+            let slip = [20., -30., 5., 25., -15., 10., -20., 15.];
+            let taps: Vec<u32> = (0..8).map(|i| (beats[20 + i] + slip[i]) as u32).collect();
+            let off = |hits: &[Hit], b: f32| {
+                let near = hits.iter().map(|h| h.ms as f32 - b);
+                near.min_by(|x, y| x.abs().total_cmp(&y.abs())).unwrap()
+            };
+            for w in [Some(&wave[..]), None] {
+                let (found, hits) = steady(&taps, 180_000, w).unwrap();
+                assert!((found - bpm).abs() < 0.15, "{bpm}: {found}");
+                let far = beats
+                    .iter()
+                    .map(|b| off(&hits, *b).abs())
+                    .fold(0., f32::max);
+                assert!(
+                    far < 60.,
+                    "{bpm}: {far} ms at worst, picture {}",
+                    w.is_some()
+                );
+            }
+            let (found, hits) = Ear::guess(&wave, 180_000, None);
+            let same = [1., 2., 0.5].iter().any(|k| (found * k - bpm).abs() < 0.3);
+            let mean = beats.iter().map(|b| off(&hits, *b)).sum::<f32>() / beats.len() as f32;
+            eprintln!("{bpm}: {found}, {mean} ms");
+            assert!(same && mean.abs() < 45., "{bpm}: {found}, {mean} ms off");
+        }
+        // One beat off, as SoundCloud often says it.
+        let (sound, _) = music(130., 120., 0.3);
+        assert_eq!(Ear::guess(&picture(&sound), 120_000, Some(131)).0, 130.);
+        assert!(steady(&[5, 6, 7, 8], 1000, None).is_none());
+        // Where the music rests nothing is to be hit.
+        let mut wave = vec![200u8; 1800];
+        wave[900..].fill(0);
+        let hits = grid(0., 500., 180_000, Some(&wave));
+        assert!(hits.last().unwrap().ms < 92_000 && hits.len() > 170);
+    }
     #[test]
     fn a_knock_is_short_and_not_loud() {
-        for g in 0..4 {
-            let k = knock(44_100, g);
-            assert!(k.len() < 4500 && k.iter().all(|v| v.abs() < 0.6));
-            assert!(k.last().unwrap().abs() < 0.01 && k[0] == 0.);
+        for kit in [Kit::Keys, Kit::Soft, Kit::Wood] {
+            for (g, key) in [(0, 90), (1, 88), (2, 1), (3, 2)] {
+                let k = knock(44_100, g, kit, key);
+                assert!(k.len() < 8000 && k[0].abs() < 0.01);
+                assert!(k.iter().all(|v| v.abs() < 0.95) && k.last().unwrap().abs() < 0.01);
+                assert!(k.iter().any(|v| v.abs() > 0.1), "{kit:?} {g} is silent");
+            }
         }
+        assert_ne!(
+            knock(44_100, 0, Kit::Keys, 90),
+            knock(44_100, 0, Kit::Keys, 88)
+        );
     }
 }

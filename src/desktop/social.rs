@@ -548,6 +548,11 @@ impl App {
                         {
                             self.play_station(t);
                         }
+                        if self.cloud_game()
+                            && button(ui, tr(l, "Rhythm (beta)", "Ритм (бета)"), p, false).clicked()
+                        {
+                            self.round_for(t);
+                        }
                         if button(ui, tr(l, "Copy the link", "Скопировать ссылку"), p, false)
                             .clicked()
                         {
@@ -834,17 +839,20 @@ impl App {
         }
     }
     // ------------------------------------------------------------ the wave of the player
-    /// The loudness and the comments of the track that plays, asked for once each.
-    pub(super) fn listen_closely(&mut self, seen: bool) {
-        let Some(t) = self.deck.track.clone().filter(|_| seen) else {
-            return;
-        };
+    pub(super) fn want_wave(&mut self, t: &Track) {
         if let Some(wave) = &t.facts.wave {
             if !self.social.waves.contains_key(&t.id) {
                 self.social.waves.insert(t.id.clone(), None);
                 self.ask_wave(&t.id, wave);
             }
         }
+    }
+    /// The loudness and the comments of the track that plays, asked for once each.
+    pub(super) fn listen_closely(&mut self, seen: bool) {
+        let Some(t) = self.deck.track.clone().filter(|_| seen) else {
+            return;
+        };
+        self.want_wave(&t);
         // Somebody who only looks for the right track needs no comments.
         let stays = self.deck.playing && self.deck.position().as_secs() >= 2;
         let any = t.facts.comments != Some(0) && urn_of(&t).is_some();

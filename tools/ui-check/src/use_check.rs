@@ -647,6 +647,63 @@ fn rhythm_game(d: &mut Desk) {
     assert!((made.bpm - 120.).abs() < 1., "{}", made.bpm);
     let _ = l;
 }
+/// A track of SoundCloud from its three dots: a note, a switch, a tempo by hand, a round.
+fn cloud_rhythm(d: &mut Desk) {
+    use ghoulcloud::rhythm::Maker;
+    let l = d.app.state.lang;
+    let mut t = Track::local("C:/none/Night Bus.mp3".into());
+    t.id = "soundcloud:tracks:77".into();
+    t.source = Source::SoundCloud("https://soundcloud.com/a/b".into());
+    t.seconds = Some(90);
+    d.app.round_for(&t);
+    d.settle();
+    assert_eq!(d.app.page, Page::Rhythm);
+    press(d, "Turn it on", "Включить");
+    assert!(d.app.state.game.cloud);
+    press(d, "Tap the tempo", "Настучать темп");
+    assert!(
+        log(d).iter().any(|x| *x == format!("show {}", t.title)),
+        "{:?}",
+        log(d)
+    );
+    for i in 0..60 {
+        d.tick(0.1, vec![]);
+        if d.app.engine.deck.borrow().playing || i > 40 {
+            break;
+        }
+    }
+    for i in 0..80 {
+        d.app.engine.deck.borrow_mut().at = Duration::from_millis(400 + i * 50);
+        let tap = i % 10 == 5;
+        let tap = tap.then(|| keyevent(Key::Z, egui::Modifiers::NONE));
+        d.tick(0.05, tap.unwrap_or_default());
+    }
+    d.settle();
+    assert!(d.app.game.is_none());
+    let c = d
+        .app
+        .rhythm
+        .charts
+        .iter()
+        .rfind(|c| c.maker == Maker::Tempo)
+        .unwrap();
+    assert!(
+        c.of.is_some() && c.hits.len() > 20 && c.track == t.id,
+        "{} {}",
+        c.bpm,
+        c.hits.len()
+    );
+    assert!(
+        d.names_with(tr(l, "Share", "Поделиться")).is_empty(),
+        "stays on this PC"
+    );
+    // The owner has switched it off for everybody.
+    d.app.club.off = vec!["rhythm".into()];
+    d.settle();
+    assert!(d
+        .names_with(tr(l, "Tap the tempo", "Настучать темп"))
+        .is_empty());
+}
 /// Shared rhythms with marks and comments, stickers, messages. The server's answers are laid out here.
 fn shared_things(d: &mut Desk) {
     use serde_json::json;
@@ -1483,6 +1540,7 @@ pub(super) fn run() {
             own_mark(&mut new());
             cover_colors(&mut new());
             rhythm_game(&mut new());
+            cloud_rhythm(&mut new());
             shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());

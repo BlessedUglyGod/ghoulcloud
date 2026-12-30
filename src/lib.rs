@@ -45,6 +45,8 @@ pub struct Facts {
     pub author: Option<String>,
     /// A picture of how loud it is, from start to end.
     pub wave: Option<String>,
+    /// Beats a minute, roughly.
+    pub bpm: Option<u32>,
     pub plays: Option<u64>,
     pub likes: Option<u64>,
     pub reposts: Option<u64>,

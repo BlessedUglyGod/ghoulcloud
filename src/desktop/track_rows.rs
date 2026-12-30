@@ -233,6 +233,19 @@ impl App {
                 .clicked()
             };
             let mut any = false;
+            let game = match t.source {
+                Source::Local(_) => Some(tr(l, "Rhythm", "Ритм")),
+                Source::SoundCloud(_) if self.cloud_game() => {
+                    Some(tr(l, "Rhythm (beta)", "Ритм (бета)"))
+                }
+                _ => None,
+            };
+            if let Some(name) = game {
+                any = true;
+                if item(ui, name.into()) {
+                    self.round_for(t);
+                }
+            }
             if let Source::SoundCloud(url) = &t.source {
                 any = true;
                 if self.account_data.is_some() && social::urn_of(t).is_some() {

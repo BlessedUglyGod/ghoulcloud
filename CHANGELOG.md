@@ -2,6 +2,12 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.22.0 · 2026-12-30 · Any track
+- Rhythm (beta) in the three dots of a track of SoundCloud. The app makes a rhythm from the picture of its loudness and its tempo, or you tap the tempo or the whole rhythm. The sound itself is not read, changed or saved. SoundCloud has not approved this and it may be switched off. It is off until you turn it on, and these rhythms stay on your PC.
+- Three sets of hit sounds: a keyboard, a soft drum, wood. They have a volume of their own, and every key sounds a little different.
+- A rhythm in a file with the ending .rhythm can be dropped on the window.
+- The owner of the sign-in server can switch the beta off for everybody without a new version.
+
 ## 0.21.0 · 2026-12-30 · Others
 - Rhythms can be shared. A list of popular tracks shows how many rhythms each has and how often they were played. Only the moments of the hits are sent, never music, and one plays them with a file of one's own.
 - Marks from half a star, likes and dislikes, comments with answers, with or without a name. Comments can be reported and their author hidden.

@@ -382,7 +382,15 @@ impl eframe::App for App {
         }
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if !dropped.is_empty() {
-            self.import_paths(dropped.into_iter().filter_map(|f| f.path).collect());
+            let files = dropped.into_iter().filter_map(|f| f.path);
+            let (rhythms, music): (Vec<_>, Vec<_>) =
+                files.partition(|f| f.extension().is_some_and(|e| e == "rhythm"));
+            for f in &rhythms {
+                self.take_rhythm(f);
+            }
+            if !music.is_empty() {
+                self.import_paths(music);
+            }
         }
         if !self.status.is_empty() {
             self.toast = (std::mem::take(&mut self.status), now + TOAST);

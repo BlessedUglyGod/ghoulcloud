@@ -22,6 +22,8 @@ use std::{
 /// After this long on pause the Windows audio stream is closed. Play opens it at the same place.
 const PARK: Duration = Duration::from_secs(20);
 
+pub(super) const KNOCK: u32 = 44_100;
+
 /// What is on the deck right now. Cheap to copy out, safe to read from any thread.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Deck {
@@ -87,8 +89,8 @@ enum Cmd {
     Prepare(Track, Duration),
     /// Millionths faster or slower, streams only.
     Nudge(i32),
-    /// The sound of a hit in the rhythm game.
-    Knock(u8),
+    /// The sound of a hit in the rhythm game, already made, and how loud.
+    Knock(Vec<f32>, f32),
     Play,
     Pause,
     Seek(Duration),
@@ -297,8 +299,13 @@ impl Engine {
     pub(super) fn alone(&self) {
         self.send(Cmd::Ahead(vec![], vec![], false, false))
     }
-    pub(super) fn knock(&self, grade: u8) {
-        self.send(Cmd::Knock(grade))
+    /// Fetched and ready to start at a moment, silent until Play.
+    pub(super) fn prepare(&self, t: Track) {
+        self.send(Cmd::Prepare(t, Duration::ZERO))
+    }
+    pub(super) fn knock(&self, grade: u8, kit: ghoulcloud::rhythm::Kit, key: u16, loud: u8) {
+        let sound = ghoulcloud::rhythm::knock(KNOCK, grade, kit, key);
+        self.send(Cmd::Knock(sound, loud as f32 / 100.))
     }
     pub(super) fn stop(&self) {
         self.send(Cmd::Stop)
@@ -454,13 +461,20 @@ impl Worker {
                 self.fetch(t, at);
                 self.hold = true;
             }
-            Cmd::Knock(grade) => {
-                const RATE: u32 = 44_100;
+            Cmd::Knock(sound, loud) => {
+                if self.volume <= 0. {
+                    return;
+                }
+                if self.out.is_none() {
+                    // Tried out in the settings: the device is given back like after a pause.
+                    if self.open_sink().is_err() {
+                        return;
+                    }
+                    self.paused_at = Some(Instant::now());
+                }
                 if let Some((_, out)) = &self.out {
-                    let v = gain(self.volume);
-                    let sound = ghoulcloud::rhythm::knock(RATE, grade);
-                    let sound: Vec<f32> = sound.into_iter().map(|x| x * v).collect();
-                    let _ = out.play_raw(rodio::buffer::SamplesBuffer::new(1, RATE, sound));
+                    let sound: Vec<f32> = sound.into_iter().map(|x| x * gain(loud)).collect();
+                    let _ = out.play_raw(rodio::buffer::SamplesBuffer::new(1, KNOCK, sound));
                 }
             }
             Cmd::Nudge(n) => {

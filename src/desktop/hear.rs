@@ -52,7 +52,14 @@ impl App {
     pub(super) fn save_charts(&mut self) {
         let file = self.charts_file();
         let temp = file.with_extension("tmp");
-        let done = serde_json::to_vec(&self.rhythm.charts)
+        // What was read off SoundCloud's picture is kept for this run only, the records stay.
+        let mut charts = self.rhythm.charts.clone();
+        for c in charts.iter_mut().filter(|c| c.of.is_some()) {
+            if c.maker == Maker::Auto {
+                c.hits.clear();
+            }
+        }
+        let done = serde_json::to_vec(&charts)
             .map_err(|e| e.to_string())
             .and_then(|b| std::fs::write(&temp, b).map_err(|e| e.to_string()))
             .and_then(|_| std::fs::rename(&temp, &file).map_err(|e| e.to_string()));
@@ -68,7 +75,7 @@ impl App {
     /// Listens through the file once, and makes the automatic chart if there is none yet.
     pub(super) fn listen_to(&mut self, t: &Track) {
         let Source::Local(path) = &t.source else {
-            return;
+            return self.look_at(t);
         };
         if self.rhythm.ears.iter().any(|(id, _)| *id == t.id) {
             return;
@@ -90,6 +97,36 @@ impl App {
                     Err(e) => app.rhythm.trouble = words(app.state.lang, &e),
                 }
             })));
+        });
+    }
+    /// A track of SoundCloud: the picture of its loudness is all there is to go by.
+    fn look_at(&mut self, t: &Track) {
+        let there = |c: &Chart| c.track == t.id && c.maker == Maker::Auto && !c.hits.is_empty();
+        if self.rhythm.charts.iter().any(there) {
+            return;
+        }
+        let (Some(Some(wave)), Some(s)) = (self.social.waves.get(&t.id).cloned(), t.seconds) else {
+            return;
+        };
+        let (bpm, hits) = Ear::guess(&wave, s as u32 * 1000, t.facts.bpm);
+        if hits.len() < 8 {
+            return;
+        }
+        let old = |c: &&mut Chart| c.track == t.id && c.maker == Maker::Auto;
+        if let Some(c) = self.rhythm.charts.iter_mut().find(old) {
+            (c.bpm, c.hits) = (bpm, hits);
+            return;
+        }
+        self.rhythm.charts.push(Chart {
+            id: unix_ms(),
+            track: t.id.clone(),
+            title: t.title.clone(),
+            artist: t.artist.clone(),
+            maker: Maker::Auto,
+            bpm,
+            hits,
+            of: Some(Box::new(t.clone())),
+            ..Chart::default()
         });
     }
     fn heard_all(&mut self, t: &Track, ear: Ear, bpm: f32, hits: Vec<ghoulcloud::rhythm::Hit>) {
@@ -121,6 +158,27 @@ impl App {
             ..Chart::default()
         });
         self.save_charts();
+    }
+    /// A rhythm in a file of its own, dropped on the window.
+    pub(super) fn take_rhythm(&mut self, path: &std::path::Path) {
+        let small = path.metadata().is_ok_and(|m| m.len() < 2_000_000);
+        let text = small.then(|| std::fs::read_to_string(path).ok()).flatten();
+        let Some(c) = text.and_then(|t| Chart::read(&t)) else {
+            self.say(
+                "This is not a rhythm for NullCloud.",
+                "Это не ритм для NullCloud.",
+            );
+            return;
+        };
+        self.load_charts();
+        let id = c.id;
+        self.rhythm.charts.retain(|x| x.id != id);
+        if let Some(t) = c.of.as_deref().cloned() {
+            self.rhythm.charts.push(c);
+            self.save_charts();
+            self.round_for(&t);
+            self.rhythm_pick(id);
+        }
     }
     /// The words that came with the file, or a .lrc of the same name next to it.
     pub(super) fn words_of(&self, t: &Track) -> Option<String> {

@@ -513,6 +513,8 @@ test('club: messages between two people', async (t) => {
   assert.equal(back.lines.length, 2);
   assert.equal((await b('unwrite', { with: me.with.id, line: back.lines[0].id })).error, 'not_your_own');
   assert.equal((await b('unwrite', { with: me.with.id, line: back.lines[1].id })).lines.length, 1);
+  assert.equal((await b('switch', { what: 'rhythm', on: false })).error, 'not_allowed');
+  assert.deepEqual((await b('talks')).off, []);
   // A third person sees nothing of it.
   assert.equal((await e('talks')).talks.length, 0);
   assert.equal((await e('talk', { with: to.id })).lines.length, 0);

@@ -48,6 +48,8 @@ pub(super) struct Club {
     pub making: Option<Making>,
     pub waiting: u32,
     trouble: String,
+    /// Switched off for everybody by the owner.
+    pub off: Vec<String>,
 }
 fn day(l: Language, now: u64, ms: u64) -> String {
     let ago = now.saturating_sub(ms) / 60_000;
@@ -152,7 +154,13 @@ impl App {
             }
             a.club.unread = unread;
             a.club.talks = x.talks;
+            a.club.off = x.off;
         });
+    }
+    /// Only the owner can: a part of the app is off or on for everybody within two minutes.
+    pub(super) fn switch_for_all(&mut self, what: &str, on: bool) {
+        let body = json!({ "op": "switch", "what": what, "on": on });
+        self.club_ask(body, |a, x| a.club.off = x.off);
     }
     fn ask_talk_with(&mut self, with: &str) {
         let body = json!({ "op": "talk", "with": with });

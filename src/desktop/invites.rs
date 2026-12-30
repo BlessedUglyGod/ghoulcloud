@@ -42,6 +42,15 @@ impl App {
             }
         });
         self.new_invite(ui, p);
+        let on = self.cloud_game();
+        let name = tr(
+            l,
+            "Rhythm with SoundCloud tracks, for everybody",
+            "Ритм под треки SoundCloud, для всех",
+        );
+        if switch(ui, "all-rhythm", name, on, p) {
+            self.switch_for_all("rhythm", !on);
+        }
         let Some(all) = all else {
             return;
         };

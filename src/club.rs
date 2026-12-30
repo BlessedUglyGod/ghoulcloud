@@ -105,6 +105,8 @@ pub struct Answer {
     pub person: Option<Person>,
     pub id: String,
     pub png: String,
+    /// Parts of the app that the owner of the server has switched off for everybody.
+    pub off: Vec<String>,
 }
 pub fn packed(hits: &[Hit]) -> Vec<(u32, u8, u8)> {
     let mut last = None;

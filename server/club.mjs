@@ -276,7 +276,16 @@ export function club(o) {
     async talks(user, b, id) {
       const rows = (await all(`talk:${id}:`)).map(([, t]) => t).sort((a, x) => x.at - a.at);
       const hide = await blocked(id);
-      return { talks: await Promise.all(rows.map(async (t) => ({ ...t, with: await face(t.with), blocked: hide.includes(t.with) }))) };
+      return { off: await store.get('off') ?? [], talks: await Promise.all(rows.map(async (t) => ({ ...t, with: await face(t.with), blocked: hide.includes(t.with) }))) };
+    },
+    /** The owner shuts a part of the app for everybody, without a new version of it. */
+    async switch(user, b) {
+      if (!await isOwner(user)) throw new Stop(403, 'not_allowed');
+      if (!['rhythm'].includes(b.what)) throw bad();
+      const off = (await store.get('off') ?? []).filter((x) => x !== b.what);
+      if (b.on !== true) off.push(b.what);
+      await store.put('off', off);
+      return { off };
     },
     async talk(user, b, id) {
       if (!isId(b.with) || !await get(`who:${b.with}`)) throw new Stop(404, 'not_here');

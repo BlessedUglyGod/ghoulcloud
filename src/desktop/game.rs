@@ -3,7 +3,7 @@
 use super::*;
 use egui::{pos2, vec2, Align2, Painter, Shape};
 use fingers::{Fingers, Tap};
-use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Level, Maker, Round, HIGH, WIDE};
+use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Kit, Level, Maker, Round, HIGH, WIDE};
 
 /// Silence before the first sound, to get ready.
 const LEAD: f64 = 2200.;
@@ -71,6 +71,11 @@ pub(super) struct Rhythm {
     pub trouble: String,
     drop: Option<u64>,
     popular: bool,
+    /// The track of SoundCloud that was sent here from its menu.
+    guest: Option<Track>,
+}
+fn cloud(t: &Track) -> bool {
+    matches!(t.source, Source::SoundCloud(_))
 }
 
 fn key_name(l: Language, key: u16) -> String {
@@ -171,6 +176,16 @@ impl Game {
         if self.stage != Stage::Run {
             return;
         }
+        // A stream that is not there yet: the countdown waits before its last half second.
+        let waits = cloud(&self.track)
+            && if self.started {
+                !deck.playing
+            } else {
+                !deck.ready && self.ms + dt > -500.
+            };
+        if waits {
+            return;
+        }
         self.ms += dt;
         if self.started && deck.playing {
             // The sound leads. Its clock moves in small steps, so it is followed gently.
@@ -203,8 +218,8 @@ impl App {
         });
         let text = tr(
             l,
-            "Aim at a circle and hit it on the beat with a mouse button or any key. The app finds the beat by itself, or you tap your own. It plays with music files from this PC: the rules of SoundCloud do not allow games with its tracks.",
-            "Наводишься на кружочек и бьёшь в ритм кнопкой мыши или любой клавишей. Ритм приложение найдёт само, или настучи свой. Игра работает с файлами с этого ПК: правила SoundCloud не разрешают игры с их треками.",
+            "Aim at a circle and hit it on the beat with a mouse button or any key. The app finds the beat by itself, or you tap your own. For a track of SoundCloud press the three dots next to it and choose Rhythm.",
+            "Наводишься на кружочек и бьёшь в ритм кнопкой мыши или любой клавишей. Ритм приложение найдёт само, или настучи свой. Для трека из SoundCloud нажми три точки рядом с ним и выбери «Ритм».",
         );
         label(ui, text, 14., p.soft);
         ui.horizontal(|ui| {
@@ -220,14 +235,23 @@ impl App {
             self.popular(ui, p);
             return;
         }
-        let rows: Vec<Track> = self
-            .state
-            .tracks
-            .iter()
-            .rev()
-            .filter(|t| matches!(t.source, Source::Local(_)))
-            .cloned()
-            .collect();
+        let mut rows: Vec<Track> = vec![];
+        // Tracks of SoundCloud: the one that was just sent here, and those that have a rhythm.
+        if self.cloud_game() {
+            let made = self.rhythm.charts.iter().rev();
+            let made = made.filter_map(|c| c.of.as_deref());
+            for t in self.rhythm.guest.iter().chain(made) {
+                if !rows.iter().any(|x| x.id == t.id) {
+                    rows.push(t.clone());
+                }
+            }
+        }
+        let files = self.state.tracks.iter().rev();
+        rows.extend(
+            files
+                .filter(|t| matches!(t.source, Source::Local(_)))
+                .cloned(),
+        );
         if rows.is_empty() {
             let text = tr(
                 l,
@@ -244,6 +268,10 @@ impl App {
         }
         let picked = self.rhythm.pick.clone();
         if let Some(t) = rows.iter().find(|t| Some(&t.id) == picked.as_ref()) {
+            if cloud(t) {
+                self.want_wave(t);
+                self.listen_to(t);
+            }
             self.round_card(ui, p, t);
         }
         let name = tr(l, "Your tracks", "Твои треки");
@@ -285,8 +313,35 @@ impl App {
                 self.rhythm.chart = None;
                 self.rhythm.trouble.clear();
                 self.listen_to(t);
-                self.ask_maps_for(t);
+                if !cloud(t) {
+                    self.ask_maps_for(t);
+                }
             }
+        }
+    }
+    /// Tracks of SoundCloud are open for the game unless the owner of the server has closed it.
+    pub(super) fn cloud_game(&self) -> bool {
+        !self.club.off.iter().any(|x| x == "rhythm")
+    }
+    pub(super) fn rhythm_pick(&mut self, chart: u64) {
+        self.rhythm.chart = Some(chart);
+    }
+    /// From the three dots of a track.
+    pub(super) fn round_for(&mut self, t: &Track) {
+        self.load_charts();
+        self.rhythm.pick = Some(t.id.clone());
+        self.rhythm.chart = None;
+        self.rhythm.popular = false;
+        self.rhythm.trouble.clear();
+        if cloud(t) {
+            self.rhythm.guest = Some(t.clone());
+        } else {
+            self.listen_to(t);
+            self.ask_maps_for(t);
+        }
+        if self.page != Page::Rhythm {
+            self.back.push(self.page.clone());
+            self.jump(Page::Rhythm);
         }
     }
     /// The track that was picked: its rhythms, the levels, and what can be made.
@@ -296,7 +351,7 @@ impl App {
             .rhythm
             .charts
             .iter()
-            .filter(|c| c.track == t.id)
+            .filter(|c| c.track == t.id && !c.hits.is_empty())
             .cloned()
             .collect();
         let level = self.state.game.level;
@@ -306,6 +361,22 @@ impl App {
         let mut start = None;
         panel(ui, p, |ui| {
             label(ui, format!("{} · {}", t.title, self.artist(t)), 20., p.text);
+            if cloud(t) {
+                let text = tr(
+                    l,
+                    "Beta. SoundCloud has not approved this, and it may be switched off. Your rhythms for its tracks stay on this PC.",
+                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Твои ритмы под его треки остаются на этом ПК.",
+                );
+                label(ui, text, 12., p.soft);
+                if !self.state.game.cloud {
+                    let name = tr(l, "Turn it on", "Включить");
+                    if button(ui, name, p, true).clicked() {
+                        self.state.game.cloud = true;
+                        self.save();
+                    }
+                    return;
+                }
+            }
             if busy {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -390,7 +461,8 @@ impl App {
                         start = Some((Mode::Record, 0));
                     }
                 }
-                let fresh = |c: &&Chart| c.maker != Maker::Auto && c.shared.is_empty();
+                let fresh =
+                    |c: &&Chart| c.maker != Maker::Auto && c.shared.is_empty() && c.of.is_none();
                 if let Some(c) = chosen.as_ref().filter(fresh).filter(|_| self.in_club()) {
                     let name = tr(l, "Share", "Поделиться");
                     let hint = tr(
@@ -428,6 +500,41 @@ impl App {
                     self.state.game.sounds = !self.state.game.sounds;
                     self.save();
                 }
+                if self.state.game.sounds {
+                    let mut tried = false;
+                    for (kit, name) in [
+                        (Kit::Keys, tr(l, "Keyboard", "Клавиатура")),
+                        (Kit::Soft, tr(l, "Soft drum", "Мягкий бас")),
+                        (Kit::Wood, tr(l, "Wood", "Дерево")),
+                    ] {
+                        if button(ui, name, p, self.state.game.kit == kit).clicked() {
+                            self.state.game.kit = kit;
+                            tried = true;
+                        }
+                    }
+                    let loud = self.state.game.loud;
+                    label(ui, tr(l, "Their volume", "Их громкость"), 14., p.soft);
+                    for (n, by) in [("−", -10), ("+", 10)] {
+                        if by > 0 {
+                            label(ui, format!("{loud} %"), 14., p.text);
+                        }
+                        let name = if by > 0 {
+                            tr(l, "Louder hits", "Удары громче")
+                        } else {
+                            tr(l, "Quieter hits", "Удары тише")
+                        };
+                        if button(ui, n, p, false).on_hover_text(name).clicked() {
+                            self.state.game.loud = (loud as i32 + by).clamp(10, 100) as u8;
+                            tried = true;
+                        }
+                    }
+                    if tried {
+                        self.save();
+                        self.knock(0, 90);
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
                 let lag = self.state.game.lag;
                 label(ui, tr(l, "Sound delay", "Задержка звука"), 14., p.soft);
                 for (n, by) in [("−", -5), ("+", 5)] {
@@ -450,6 +557,18 @@ impl App {
             self.start_game(ui.ctx(), t, mode, chart);
         }
     }
+    fn knock(&self, grade: u8, key: u16) {
+        let s = &self.state.game;
+        self.engine.knock(grade, s.kit, key, s.loud);
+    }
+    /// On the deck from its start. A stream is fetched now, so that it can start on time.
+    fn lay_on(&self, t: &Track) {
+        if cloud(t) {
+            self.engine.prepare(t.clone());
+        } else {
+            self.engine.show(t.clone());
+        }
+    }
     pub(super) fn play_chart(&mut self, ctx: &egui::Context, t: &Track, chart: u64) {
         self.start_game(ctx, t, Mode::Play, chart);
     }
@@ -465,7 +584,7 @@ impl App {
         let hits = self.rhythm.charts.iter().find(|c| c.id == chart);
         let hits = hits.map(|c| c.hits.clone()).unwrap_or_default();
         self.engine.alone();
-        self.engine.show(t.clone());
+        self.lay_on(t);
         let (now, full) = ctx.input(|i| (i.time, i.viewport().fullscreen == Some(true)));
         if !full {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
@@ -510,9 +629,22 @@ impl App {
         let ear = self.rhythm.ears.iter().find(|(id, _)| *id == g.track.id);
         let ear = ear.map(|(_, e)| e.clone());
         let l = self.state.lang;
+        let of = cloud(&g.track).then(|| Box::new(g.track.clone()));
         let (maker, bpm, hits) = if g.mode == Mode::Tempo {
             let taps: Vec<u32> = g.taps.iter().map(|t| t.0).collect();
-            let Some((bpm, hits)) = ear.and_then(|e| e.follow(&taps)) else {
+            let found = if of.is_some() {
+                let wave = self.social.waves.get(&g.track.id).cloned().flatten();
+                let length = self.deck.length.map(|n| n.as_millis() as u32);
+                let length = length.or(g.track.seconds.map(|s| s as u32 * 1000));
+                rhythm::steady(
+                    &taps,
+                    length.unwrap_or_default(),
+                    wave.as_ref().map(|w| &w[..]),
+                )
+            } else {
+                ear.and_then(|e| e.follow(&taps))
+            };
+            let Some((bpm, hits)) = found else {
                 self.rhythm.trouble = tr(
                     l,
                     "The tempo could not be made out. Tap evenly, once a beat.",
@@ -552,6 +684,7 @@ impl App {
             maker,
             bpm,
             hits,
+            of,
             ..Chart::default()
         });
         self.rhythm.chart = Some(id);
@@ -586,13 +719,18 @@ impl App {
             }
         }
         // The track is at its end.
-        if g.stage == Stage::Run && g.started && now - g.woke > 1.2 && !self.deck.playing {
+        let silent = !self.deck.playing && !self.deck.loading;
+        // The stream did not come. The deck has already said why.
+        if !g.started && cloud(&g.track) && now - g.woke > 2. && silent && !self.deck.ready {
+            leave = true;
+        }
+        if g.stage == Stage::Run && g.started && now - g.woke > 1.2 && silent {
             match g.mode {
                 Mode::Play => g.stage = Stage::Over,
                 _ => finish = true,
             }
         }
-        let mut knocks: Vec<Option<u8>> = vec![];
+        let mut knocks: Vec<(u8, u16)> = vec![];
         egui::CentralPanel::default()
             .frame(Frame::NONE)
             .show(ctx, |ui| {
@@ -624,8 +762,8 @@ impl App {
                 }
             });
         if self.state.game.sounds {
-            for k in knocks.into_iter().flatten() {
-                self.engine.knock(k);
+            for (grade, key) in knocks {
+                self.knock(grade, key);
             }
         }
         if g.mode == Mode::Tempo && g.taps.len() >= TAPS && g.stage == Stage::Run {
@@ -669,7 +807,7 @@ impl App {
         field: Field,
         now: f64,
         taps: &[Tap],
-        knocks: &mut Vec<Option<u8>>,
+        knocks: &mut Vec<(u8, u16)>,
     ) {
         for t in taps {
             let ms = g.ms - t.ago as f64;
@@ -678,7 +816,7 @@ impl App {
                 if g.started && ms >= 0. {
                     g.taps.push((ms as u32, t.key));
                     g.combo_at = now;
-                    knocks.push(Some(1));
+                    knocks.push((1, t.key));
                 }
                 continue;
             }
@@ -686,7 +824,7 @@ impl App {
             match g.round.press(ms as i64, t.key, x, y) {
                 Some((i, Some(grade))) => {
                     g.combo_at = now;
-                    knocks.push(Some(grade as u8));
+                    knocks.push((grade as u8, t.key));
                     let at = field.at(&g.round.circles[i]);
                     g.bursts.push(Burst {
                         at,
@@ -694,7 +832,7 @@ impl App {
                         grade,
                     });
                 }
-                Some((_, None)) => knocks.push(Some(2)),
+                Some((_, None)) => knocks.push((2, t.key)),
                 None => {}
             }
         }
@@ -702,7 +840,7 @@ impl App {
             let before = g.round.combo;
             let missed = g.round.pass(g.ms as i64);
             if !missed.is_empty() && before >= 10 {
-                knocks.push(Some(3));
+                knocks.push((3, 0));
             }
             for i in missed {
                 let at = field.at(&g.round.circles[i]);
@@ -793,6 +931,12 @@ impl App {
                 pos2(view.center().x, view.bottom() - 50.),
                 vec2(view.width() * 0.6, 26.),
             );
+            let waits = cloud(&g.track) && g.ms > -560. && !self.deck.ready;
+            let text = if waits {
+                tr(l, "Loading…", "Загружаю…")
+            } else {
+                text
+            };
             fit(paint, r, text, 15., 500, p.soft, Align2::CENTER_CENTER);
         }
     }
@@ -879,7 +1023,8 @@ impl App {
         leave
     }
     fn again(&mut self, g: &mut Game, now: f64, ctx: &egui::Context) {
-        self.engine.show(g.track.clone());
+        self.lay_on(&g.track);
+        g.woke = now;
         g.round = Round::new(std::mem::take(&mut g.round.circles), g.level);
         g.stage = Stage::Run;
         (g.ms, g.last, g.started, g.record) = (-LEAD, now, false, false);

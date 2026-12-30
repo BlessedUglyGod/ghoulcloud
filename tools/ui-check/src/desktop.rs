@@ -122,6 +122,7 @@ struct Deck {
     track: Option<Track>,
     playing: bool,
     loading: bool,
+    ready: bool,
     length: Option<Duration>,
     at: Duration,
 }
@@ -165,6 +166,7 @@ impl Engine {
             playing: true,
             loading: false,
             at: Duration::ZERO,
+            ready: true,
         };
     }
     fn play(&self) {
@@ -194,8 +196,12 @@ impl Engine {
     fn alone(&self) {
         self.did("alone");
     }
-    fn knock(&self, grade: u8) {
+    fn knock(&self, grade: u8, _: ghoulcloud::rhythm::Kit, _: u16, _: u8) {
         self.did(format!("knock {grade}"));
+    }
+    fn prepare(&self, t: Track) {
+        self.show(t);
+        self.deck.borrow_mut().ready = true;
     }
     fn stop(&self) {
         self.did("stop");
@@ -350,6 +356,7 @@ impl App {
         self.engine.did(format!("delete {urn}"));
     }
     fn load_charts(&mut self) {}
+    fn take_rhythm(&mut self, _: &std::path::Path) {}
     fn save_charts(&mut self) {
         self.engine
             .did(format!("charts {}", self.rhythm.charts.len()));
