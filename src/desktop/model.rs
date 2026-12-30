@@ -203,6 +203,11 @@ struct App {
     discord_here: Option<bool>,
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
+    /// The two colors of every cover that was seen, by the id of its track.
+    tints: HashMap<String, [ghoulcloud::paint::Rgb; 2]>,
+    /// The colors on their way to those of the cover, and when they were there last.
+    tinted: Option<(ghoulcloud::paint::Glass, f64)>,
+    recoloring: bool,
     /// The first word of the name while it is being typed.
     word: Option<String>,
     /// The name Windows was told.
@@ -253,6 +258,9 @@ impl App {
         let (sender, events) = mpsc::channel();
         Self {
             told: state.discord.clone(),
+            tints: HashMap::new(),
+            tinted: None,
+            recoloring: false,
             word: None,
             told_name: String::new(),
             told_mark: Default::default(),
@@ -461,8 +469,40 @@ impl App {
         self.account.as_ref().is_some_and(api::Session::owner)
     }
     /// The colors of this moment.
+    /// The colors that follow the cover of the track on the deck. They flow into the next ones.
+    fn adapted(&mut self, now: f64) -> Option<Palette> {
+        let a = self.state.adapt;
+        let track = self.deck.track.as_ref().filter(|_| a.on);
+        let Some(t) = track else {
+            self.tinted = None;
+            self.recoloring = false;
+            return None;
+        };
+        let calm = self.state.reduced_motion;
+        let to = match self.tints.get(&t.id) {
+            Some(c) => a.glass(*c, &self.state.paint, now, calm),
+            // Its cover is on the way: stay with the last one until then.
+            None => self.tinted?.0,
+        };
+        let shown = match self.tinted {
+            Some((from, at)) if !calm && from != to => {
+                let part = 1. - (-(now - at).clamp(0., 0.1) as f32 * 5.).exp();
+                let next = ghoulcloud::paint::toward(&from, &to, part);
+                // Whole numbers stop short of the end.
+                if next == from {
+                    to
+                } else {
+                    next
+                }
+            }
+            _ => to,
+        };
+        self.recoloring = shown != to;
+        self.tinted = Some((shown, now));
+        Some(of_glass(shown, a.gradient))
+    }
     fn palette(&self, seconds: f64) -> Palette {
-        if self.state.paint.on {
+        if self.state.paint.on || self.state.adapt.on {
             custom(&self.state.paint, seconds, self.state.reduced_motion)
         } else if self.state.black() {
             custom(&Default::default(), 0., true)

@@ -612,6 +612,7 @@ fn routes_and_inputs(d: &mut Desk) {
         assert_eq!(d.app.page, page);
         assert!(!d.shine());
     }
+    d.wheel(140.);
     let original = d.app.state.lang;
     let target = if original == Language::English {
         "Русский"
@@ -631,6 +632,7 @@ fn routes_and_inputs(d: &mut Desk) {
     );
     assert_eq!(d.app.state.lang, original);
     d.settle();
+    d.wheel(-600.);
     let theme = d.app.state.theme;
     for (name, t) in [
         (tr(original, "Blue", "Синее"), Theme::Blue),

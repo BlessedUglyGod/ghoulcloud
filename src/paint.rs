@@ -201,8 +201,14 @@ impl Paint {
             let bg = self.ground.unwrap_or(out[0]);
             let mut panel = self.panel.unwrap_or(blend(bg, away(bg), 0.07));
             // The same words lie on both, so both are dark or both are light.
-            while away(panel) != away(bg) {
-                panel = blend(panel, bg, 0.1);
+            for _ in 0..12 {
+                if away(panel) != away(bg) {
+                    panel = blend(panel, bg, 0.1);
+                }
+            }
+            // Rounding may stop a little short of it.
+            if away(panel) != away(bg) {
+                panel = bg;
             }
             let to = away(panel);
             out[0] = bg;
@@ -235,29 +241,176 @@ impl Paint {
         out[8] = other[8];
         out[10] = other[10];
         self.by_hand(&mut out);
-        // Words on a button must be readable at both ends of its gradient. While colors flow the
-        // words stay dark: jumping between dark and light would blink.
-        let [hue, rich, _] = to_hsv(a);
-        let dark = to_rgb([hue, (rich * 2.).min(0.9), 0.16]);
-        let pale = [255, 252, 253];
-        let worst = |c: Rgb| contrast(c, out[7]).min(contrast(c, out[8]));
-        let on = if self.moves() || worst(dark) >= worst(pale) {
-            dark
-        } else {
-            pale
-        };
-        let away = if on == dark { 255. } else { 0. };
-        for (i, need) in [(7, 4.6), (8, 3.6)] {
-            let from = out[i];
-            let mut k = 0.;
-            while contrast(on, out[i]) < need && k < 1. {
-                k += 0.02;
-                out[i] = from.map(|v| (v as f32 + (away - v as f32) * k).round() as u8);
-            }
-        }
-        out[9] = on;
+        buttons(&mut out, a, self.moves());
         out
     }
+}
+/// Words on a button must be readable at both ends of its gradient. While colors flow the words
+/// stay dark: jumping between dark and light would blink.
+fn buttons(out: &mut Glass, a: Rgb, flows: bool) {
+    let [hue, rich, _] = to_hsv(a);
+    let dark = to_rgb([hue, (rich * 2.).min(0.9), 0.16]);
+    let pale = [255, 252, 253];
+    let worst = |c: Rgb| contrast(c, out[7]).min(contrast(c, out[8]));
+    let on = if flows || worst(dark) >= worst(pale) {
+        dark
+    } else {
+        pale
+    };
+    let away = if on == dark { 255. } else { 0. };
+    for (i, need) in [(7, 4.6), (8, 3.6)] {
+        let from = out[i];
+        let mut k = 0.;
+        while contrast(on, out[i]) < need && k < 1. {
+            k += 0.02;
+            out[i] = from.map(|v| (v as f32 + (away - v as f32) * k).round() as u8);
+        }
+    }
+    out[9] = on;
+}
+/// Colors from the cover of what plays. Everything that is false keeps the listener's own color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Adapt {
+    pub on: bool,
+    /// The second color of the cover as well, on bright buttons.
+    pub gradient: bool,
+    pub accent: bool,
+    pub ground: bool,
+    pub panel: bool,
+    pub words: bool,
+    pub faint: bool,
+    pub paws: bool,
+    /// The parts of the window that follow the cover.
+    pub left: bool,
+    pub middle: bool,
+    pub right: bool,
+    pub player: bool,
+}
+impl Default for Adapt {
+    fn default() -> Self {
+        Self {
+            on: false,
+            gradient: false,
+            accent: true,
+            ground: true,
+            panel: true,
+            words: true,
+            faint: true,
+            paws: true,
+            left: true,
+            middle: true,
+            right: true,
+            player: true,
+        }
+    }
+}
+/// The color a cover is remembered by, and another one that goes with it. A cover with many colors
+/// has one of them win: the desk would turn into a fair otherwise.
+pub fn tints(points: impl Iterator<Item = Rgb>) -> [Rgb; 2] {
+    const BINS: usize = 24;
+    let mut bins = [[0f32; 5]; BINS];
+    let (mut all, mut grey) = (0f32, 0f32);
+    for c in points {
+        let [h, s, v] = to_hsv(c);
+        all += 1.;
+        grey += v;
+        if s < 0.18 || v < 0.16 {
+            continue;
+        }
+        // Vivid counts more than large, but not by far.
+        let w = s * s * v;
+        let b = &mut bins[((h * BINS as f32) as usize).min(BINS - 1)];
+        for (o, x) in b.iter_mut().zip(c) {
+            *o += x as f32 * w;
+        }
+        b[3] += w;
+        b[4] += 1.;
+    }
+    let near = |i: usize| {
+        let mut out = [0f32; 5];
+        for (d, k) in [(BINS - 1, 0.6), (0, 1.), (1, 0.6)] {
+            for (o, x) in out.iter_mut().zip(bins[(i + d) % BINS]) {
+                *o += x * k;
+            }
+        }
+        out
+    };
+    let color = |b: [f32; 5]| -> Rgb { std::array::from_fn(|i| (b[i] / b[3]).round() as u8) };
+    let best = |ok: &dyn Fn(usize) -> bool| {
+        let all = (0..BINS).filter(|i| ok(*i)).map(|i| (i, near(i)));
+        all.max_by(|a, b| a.1[3].total_cmp(&b.1[3]))
+    };
+    let some = best(&|_| true).filter(|(_, b)| b[3] > 0. && b[4] > all * 0.02);
+    let Some((i, main)) = some else {
+        // Black and white: grey as light as the cover is.
+        let v = (90. + 120. * grey / all.max(1.)) as u8;
+        let dim = v / 2 + 20;
+        return [[v; 3], [dim; 3]];
+    };
+    let far = |j: usize| (3..=BINS - 3).contains(&((j + BINS - i) % BINS));
+    let first = color(main);
+    let second = match best(&far) {
+        Some((_, b)) if b[3] > main[3] * 0.12 => color(b),
+        _ => {
+            let [h, s, v] = to_hsv(first);
+            to_rgb([h + 0.07, s, v * 0.85])
+        }
+    };
+    [first, second]
+}
+impl Adapt {
+    /// `own` gives the colors of everything that does not follow the cover.
+    pub fn glass(&self, [main, second]: [Rgb; 2], own: &Paint, seconds: f64, calm: bool) -> Glass {
+        let base = own.glass(seconds, calm);
+        let mut out = glass(main);
+        // More of the cover in the dark places than a color picked by hand gets.
+        let [h, s, _] = to_hsv(main);
+        if s > 0.1 {
+            for (i, rich, v) in [(0, 0.75, 0.055), (1, 0.70, 0.105), (2, 0.62, 0.165)] {
+                out[i] = to_rgb([h, s.min(0.9) * rich, v]);
+            }
+        }
+        // The name of the track that plays is written in it, on light glass.
+        out[7] = readable(out[7], [out[0], out[2]], 5.2);
+        out[11] = blend(out[5], out[7], 0.5);
+        if self.gradient {
+            let other = glass(second);
+            (out[8], out[10]) = (other[8], other[10]);
+        }
+        if !self.accent {
+            out[7..=10].copy_from_slice(&base[7..=10]);
+        }
+        let pick = |follows: bool, i: usize| Some(if follows { out[i] } else { base[i] });
+        let hand = Paint {
+            ground: pick(self.ground, 0),
+            panel: pick(self.panel, 2),
+            words: pick(self.words, 5),
+            faint: pick(self.faint, 6),
+            paws: pick(self.paws, 11),
+            ..Paint::default()
+        };
+        let rim = out[4];
+        hand.by_hand(&mut out);
+        if self.panel {
+            // By hand the edges are grey. Here they shine in the color of the cover.
+            out[4] = rim;
+        }
+        // Words chosen for another ground may be too dim on this one.
+        for (i, need) in [(5, 7.), (6, 4.5)] {
+            out[i] = readable(out[i], [out[0], out[2]], need);
+        }
+        buttons(
+            &mut out,
+            if self.accent { main } else { own.a },
+            own.moves() && !self.accent,
+        );
+        out
+    }
+}
+/// From one set of colors to the next, a part of the way.
+pub fn toward(from: &Glass, to: &Glass, part: f32) -> Glass {
+    std::array::from_fn(|i| blend(from[i], to[i], part))
 }
 
 #[cfg(test)]
@@ -290,6 +443,71 @@ mod tests {
                         assert!(contrast(v[6], v[2]) > 4.5, "small words on glass {p:?}");
                         assert!(contrast(v[9], v[7]) > 4.5, "button, light end {p:?}");
                         assert!(contrast(v[9], v[8]) > 3., "button, dark end {p:?}");
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_cover_gives_one_color() {
+        let red = [226, 38, 20];
+        let cover = |parts: &[(Rgb, usize)]| {
+            let all: Vec<Rgb> = parts.iter().flat_map(|(c, n)| vec![*c; *n]).collect();
+            tints(all.into_iter())
+        };
+        let hue = |c: Rgb| to_hsv(c)[0];
+        let [c, _] = cover(&[(red, 700), ([240, 200, 170], 200), ([10, 8, 8], 100)]);
+        assert!((0..3).all(|i| c[i].abs_diff(red[i]) < 6), "{c:?}");
+        // Many colors: the winner is one of them and not their mud.
+        let [a, b] = cover(&[
+            ([30, 60, 220], 300),
+            ([240, 220, 30], 250),
+            ([20, 200, 60], 200),
+            ([128; 3], 250),
+        ]);
+        assert!(
+            (hue(a) - hue([30, 60, 220])).abs() < 0.05
+                || (hue(a) - hue([240, 220, 30])).abs() < 0.05
+        );
+        assert!((hue(a) - hue(b)).abs() > 0.1);
+        // Black and white, with a speck of red that nobody sees.
+        let [g, _] = cover(&[([12; 3], 600), ([230; 3], 395), (red, 5)]);
+        assert!(g[0] == g[1] && g[1] == g[2] && g[0] > 90, "{g:?}");
+        assert_eq!(cover(&[])[0][0], 90);
+    }
+    #[test]
+    fn colors_of_a_cover_stay_readable() {
+        for r in (0..=255).step_by(51) {
+            for g in (0..=255).step_by(51) {
+                for b in (0..=255).step_by(51) {
+                    let main = [r as u8, g as u8, b as u8];
+                    for bits in [0u8, 0b111111, 0b010101, 0b101010, 0b000010, 0b111101] {
+                        let is = |n: u8| bits >> n & 1 == 1;
+                        let a = Adapt {
+                            on: true,
+                            gradient: is(0),
+                            accent: is(0),
+                            ground: is(1),
+                            panel: is(2),
+                            words: is(3),
+                            faint: is(4),
+                            paws: is(5),
+                            ..Adapt::default()
+                        };
+                        let own = Paint {
+                            a: [b as u8, r as u8, g as u8],
+                            ground: Some([255 - main[0], main[1], main[2]]),
+                            ..Paint::default()
+                        };
+                        let v = a.glass([main, [main[2], main[0], main[1]]], &own, 0., false);
+                        for on in [0, 2] {
+                            assert!(contrast(v[5], v[on]) >= 4.4, "{a:?} {main:?}");
+                            assert!(contrast(v[6], v[on]) >= 3.9, "{a:?} {main:?}");
+                        }
+                        assert!(contrast(v[9], v[7]) > 4.5 && contrast(v[9], v[8]) > 3.);
+                        if !a.paws {
+                            assert_eq!(v[11], own.glass(0., false)[11]);
+                        }
                     }
                 }
             }

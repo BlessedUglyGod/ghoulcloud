@@ -276,6 +276,16 @@ impl App {
             Event::Cover(id, result) => {
                 self.cover_inflight.remove(&id);
                 let texture = result.ok().map(|img| {
+                    if self.tints.len() > 2000 {
+                        self.tints.clear();
+                    }
+                    // Every third point in both directions is plenty.
+                    let w = img.size[0].max(1);
+                    let some = img.pixels.iter().enumerate();
+                    let some = some.filter(|(i, c)| i % 3 == 0 && i / w % 3 == 0 && c.a() > 200);
+                    let colors = some.map(|(_, c)| [c.r(), c.g(), c.b()]);
+                    self.tints
+                        .insert(id.clone(), ghoulcloud::paint::tints(colors));
                     ctx.load_texture(format!("cover-{id}"), img, egui::TextureOptions::LINEAR)
                 });
                 if self.covers.len() >= 192 {

@@ -20,10 +20,12 @@ pub(super) struct Palette {
     pub(super) tilt: f32,
 }
 pub(super) fn custom(paint: &ghoulcloud::paint::Paint, seconds: f64, calm: bool) -> Palette {
-    let [bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow, paws] = paint
-        .glass(seconds, calm)
-        .map(|[r, g, b]| C::from_rgb(r, g, b));
     let one = !paint.two && paint.motion == ghoulcloud::paint::Motion::Still;
+    of_glass(paint.glass(seconds, calm), !one)
+}
+pub(super) fn of_glass(glass: ghoulcloud::paint::Glass, two: bool) -> Palette {
+    let [bg, sidebar, card, deep, rim, text, soft, accent, hot, on, glow, paws] =
+        glass.map(|[r, g, b]| C::from_rgb(r, g, b));
     Palette {
         bg,
         sidebar,
@@ -37,7 +39,7 @@ pub(super) fn custom(paint: &ghoulcloud::paint::Paint, seconds: f64, calm: bool)
         on,
         glow,
         paws,
-        tilt: if one { 90. } else { 14. },
+        tilt: if two { 14. } else { 90. },
     }
 }
 pub(super) fn palette(theme: Theme) -> Palette {

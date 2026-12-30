@@ -560,6 +560,51 @@ fn colors(d: &mut Desk) {
     press(d, "Black", "Чёрное");
     assert!(d.app.state.black() && d.app.state.theme == Theme::Blue);
 }
+fn cover_colors(d: &mut Desk) {
+    let l = d.app.state.lang;
+    files(d);
+    let rows = d.app.state.tracks.clone();
+    d.app
+        .tints
+        .insert(rows[0].id.clone(), [[226, 38, 20], [240, 200, 60]]);
+    d.app
+        .tints
+        .insert(rows[1].id.clone(), [[40, 90, 230], [40, 200, 220]]);
+    d.key(Key::Num7);
+    d.settle();
+    let own = d.app.palette(d.time());
+    d.tap(row_of(d, tr(l, "From the cover", "По обложке")).center());
+    d.settle();
+    assert!(d.app.state.adapt.on);
+    assert!(d.app.tinted.is_none(), "nothing plays: the own colors stay");
+    d.app.start(&rows, 0);
+    let red = |d: &Desk| {
+        let c = d.app.tinted.unwrap().0[8];
+        c[0] > c[2]
+    };
+    d.settle();
+    assert!(red(d));
+    // The next cover flows in and then the window rests.
+    d.app.start(&rows, 1);
+    d.tick(0.02, vec![]);
+    assert!(d.app.recoloring);
+    for _ in 0..60 {
+        d.tick(0.1, vec![]);
+    }
+    assert!(!red(d) && !d.app.recoloring);
+    d.app.state.adapt.paws = false;
+    d.app.state.adapt.accent = false;
+    d.tick(0.1, vec![]);
+    for _ in 0..60 {
+        d.tick(0.1, vec![]);
+    }
+    let shown = d.app.tinted.unwrap().0;
+    let base = d.app.state.paint.glass(d.time(), false);
+    assert_eq!(shown[11], base[11]);
+    d.app.state.adapt = Default::default();
+    d.settle();
+    assert!(d.app.palette(d.time()) == own, "back to what was there");
+}
 fn own_mark(d: &mut Desk) {
     use ghoulcloud::mark::{Hand, Kind};
     let l = d.app.state.lang;
@@ -1235,6 +1280,7 @@ pub(super) fn run() {
             account(&mut new());
             colors(&mut new());
             own_mark(&mut new());
+            cover_colors(&mut new());
             discord_question(&mut new());
             updates(&mut new());
             together(&mut new());

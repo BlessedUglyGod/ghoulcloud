@@ -108,6 +108,8 @@ pub struct State {
     pub discord: presence::Prefs,
     /// The listener's own colors. The three ready glasses stay in `theme`, so older versions still read the file.
     pub paint: paint::Paint,
+    /// Colors from the cover of the track that plays.
+    pub adapt: paint::Adapt,
     /// The black desk instead of `theme`. None: never chosen, see `black`.
     pub black: Option<bool>,
     pub updates_off: bool,
@@ -181,6 +183,7 @@ impl Default for State {
             nav: vec![],
             discord: presence::Prefs::default(),
             paint: paint::Paint::default(),
+            adapt: paint::Adapt::default(),
             black: None,
             updates_off: false,
             mark: mark::Mark::default(),

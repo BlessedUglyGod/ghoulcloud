@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.19.0 · 2026-12-30 · Colors of the cover
+- A theme that takes its colors from the cover of the track that plays and flows into the next one. One color wins, so that a colorful cover does not turn the window into a fair. A gradient with the second color is a switch.
+- Buttons, background, panels, text, small text and prints follow the cover or keep your own color, each by itself. So do the left panels, the middle, the track on the right and the player.
+- Fixed: some pairs of own colors for the background and the panels could freeze the window.
+
 ## 0.18.0 · 2026-12-30 · Together without jerks
 - Listening together: everybody loads a track first and then starts at the same moment, after a jump as well. Who joins later starts exactly where the others are. Small differences are met by one per cent of speed instead of a jump, and who listens alone is never corrected.
 - A new track starts with its first second loaded.

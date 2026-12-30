@@ -278,8 +278,16 @@ impl App {
         self.shortcuts(ctx);
         let (now, seen, focused) =
             ctx.input(|i| (i.time, i.viewport().minimized != Some(true), i.focused));
-        let p = self.palette(now);
+        let own = self.palette(now);
+        let cover = self.adapted(now);
+        let a = self.state.adapt;
+        let part = |follows: bool| cover.filter(|_| follows).unwrap_or(own);
+        let (p, left, right, player) =
+            (part(a.middle), part(a.left), part(a.right), part(a.player));
         self.tell_discord();
+        if self.recoloring && seen {
+            ctx.request_repaint();
+        }
         if self.state.paint.moves() && seen {
             // Slow color needs few frames: fewer still when nobody works in this window.
             let calm = self.state.reduced_motion || !focused;
@@ -304,11 +312,11 @@ impl App {
                     backdrop.add(lens::scene(back));
                 }
                 self.masthead(ui, &plan, p);
-                self.menu(ui, &plan, p);
+                self.menu(ui, &plan, left);
                 if self.menu_edit {
-                    self.menu_editor(ui, plan.lists, p);
+                    self.menu_editor(ui, plan.lists, left);
                 } else {
-                    self.playlists(ui, plan.lists, p);
+                    self.playlists(ui, plan.lists, left);
                 }
                 let page = plan.page();
                 zone(ui, page, ("content", format!("{:?}", self.page)), |ui| {
@@ -358,9 +366,9 @@ impl App {
                     self.trace_page(scroll.state.offset.y);
                 });
                 if let Some(r) = plan.side {
-                    self.side(ui, r, p);
+                    self.side(ui, r, right);
                 }
-                let time = self.playbar(ui, plan.player, p);
+                let time = self.playbar(ui, plan.player, player);
                 self.message(ui, &plan, p);
                 self.whisper(ui, &plan, time, p);
                 if self.together.calls.is_empty() {

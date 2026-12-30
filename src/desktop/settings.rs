@@ -338,32 +338,43 @@ impl App {
             label(ui, tr(l, "Appearance", "Вид"), 20., p.text);
             self.name_lines(ui, p);
             line(ui, p, tr(l, "Glass", "Стекло"), |ui| {
-                let own = self.state.paint.on;
+                let cover = self.state.adapt.on;
+                let own = self.state.paint.on && !cover;
                 let black = self.state.black();
-                if button(ui, tr(l, "Black", "Чёрное"), p, black && !own).clicked() {
+                let mut chosen = None;
+                let name = tr(l, "From the cover", "По обложке");
+                if button(ui, name, p, cover).clicked() {
+                    chosen = Some((true, false, None));
+                }
+                if button(ui, tr(l, "My own", "Свой цвет"), p, own).clicked() {
+                    chosen = Some((false, true, None));
+                }
+                if button(ui, tr(l, "Black", "Чёрное"), p, black && !own && !cover).clicked()
+                {
+                    chosen = Some((false, false, None));
                     self.state.black = Some(true);
-                    self.state.paint.on = false;
-                    self.save();
                 }
                 for (t, n) in [
                     (Theme::Blue, tr(l, "Blue", "Синее")),
                     (Theme::Pink, tr(l, "Pink", "Розовое")),
                     (Theme::Amber, tr(l, "Amber", "Янтарь")),
                 ] {
-                    let on = self.state.theme == t && !black && !own;
+                    let on = self.state.theme == t && !black && !own && !cover;
                     if button(ui, n, p, on).clicked() {
-                        self.state.theme = t;
-                        self.state.black = Some(false);
-                        self.state.paint.on = false;
-                        self.save();
+                        chosen = Some((false, false, Some(t)));
                     }
                 }
-                if button(ui, tr(l, "My own", "Свой цвет"), p, self.state.paint.on).clicked()
-                {
-                    self.state.paint.on = true;
+                if let Some((cover, own, theme)) = chosen {
+                    self.state.adapt.on = cover;
+                    self.state.paint.on = own;
+                    if let Some(t) = theme {
+                        self.state.theme = t;
+                        self.state.black = Some(false);
+                    }
                     self.save();
                 }
             });
+            self.cover_lines(ui, p);
             self.paint_lines(ui, p);
             self.mark_lines(ui, p, false);
             self.mark_lines(ui, p, true);
@@ -555,16 +566,83 @@ impl App {
             self.save();
         }
     }
+    /// What follows the cover of the track, and where.
+    fn cover_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
+        if !self.state.adapt.on {
+            return;
+        }
+        let l = self.state.lang;
+        let mut a = self.state.adapt;
+        let text = tr(
+            l,
+            "Colors come from the cover of the track that plays. What you switch off here takes your own color, its line appears below.",
+            "Цвета берутся с обложки трека, который играет. Что выключишь здесь, возьмёт твой цвет, его строка появится ниже.",
+        );
+        label(ui, text, 14., p.soft);
+        line(ui, p, tr(l, "Follows", "Подстраивать"), |ui| {
+            for (id, on, n) in [
+                ("cover-accent", &mut a.accent, tr(l, "Buttons", "Кнопки")),
+                ("cover-ground", &mut a.ground, tr(l, "Background", "Фон")),
+                ("cover-panel", &mut a.panel, tr(l, "Panels", "Панели")),
+                ("cover-words", &mut a.words, tr(l, "Text", "Текст")),
+                (
+                    "cover-faint",
+                    &mut a.faint,
+                    tr(l, "Small text", "Мелкий текст"),
+                ),
+                ("cover-paws", &mut a.paws, tr(l, "Prints", "Следы")),
+            ] {
+                if switch(ui, id, n, *on, p) {
+                    *on = !*on;
+                }
+            }
+        });
+        line(ui, p, tr(l, "Where", "Где"), |ui| {
+            for (id, on, n) in [
+                (
+                    "cover-left",
+                    &mut a.left,
+                    tr(l, "Left panels", "Панели слева"),
+                ),
+                ("cover-middle", &mut a.middle, tr(l, "Middle", "Центр")),
+                (
+                    "cover-right",
+                    &mut a.right,
+                    tr(l, "Now playing", "Трек справа"),
+                ),
+                (
+                    "cover-player",
+                    &mut a.player,
+                    tr(l, "Player", "Плеер снизу"),
+                ),
+            ] {
+                if switch(ui, id, n, *on, p) {
+                    *on = !*on;
+                }
+            }
+        });
+        line(ui, p, tr(l, "Second color", "Второй цвет"), |ui| {
+            let n = tr(l, "Gradient on buttons", "Градиент на кнопках");
+            if switch(ui, "cover-gradient", n, a.gradient, p) {
+                a.gradient = !a.gradient;
+            }
+        });
+        if a != self.state.adapt {
+            self.state.adapt = a;
+            self.save();
+        }
+    }
     /// One color or two, still or flowing. Everything on the page follows at once.
     fn paint_lines(&mut self, ui: &mut egui::Ui, p: Palette) {
         use ghoulcloud::paint::Motion;
-        if !self.state.paint.on {
+        let adapt = self.state.adapt;
+        if !self.state.paint.on && !adapt.on {
             return;
         }
         let l = self.state.lang;
         let mut next = self.state.paint;
         let rainbow = next.motion == Motion::Rainbow;
-        if !rainbow {
+        if !rainbow && !(adapt.on && adapt.accent) {
             line(ui, p, tr(l, "Accent", "Акцент"), |ui| {
                 ui.spacing_mut().interact_size = egui::vec2(54., 35.);
                 egui::color_picker::color_edit_button_srgb(ui, &mut next.a);
@@ -576,35 +654,51 @@ impl App {
                 }
             });
         }
-        line(ui, p, tr(l, "Flow", "Переливание"), |ui| {
-            for (m, n) in [
-                (Motion::Still, tr(l, "Off", "Нет")),
-                (Motion::Shimmer, tr(l, "My colors", "Свои цвета")),
-                (Motion::Rainbow, "RGB"),
-            ] {
-                if button(ui, n, p, next.motion == m).clicked() {
-                    next.motion = m;
-                }
-            }
-            if next.motion != Motion::Still {
-                ui.add_space(8.);
-                label(ui, tr(l, "Speed", "Скорость"), 14., p.soft);
-                for n in 1..=5u8 {
-                    if button(ui, n.to_string(), p, next.speed == n).clicked() {
-                        next.speed = n;
+        if !adapt.on || !adapt.accent {
+            line(ui, p, tr(l, "Flow", "Переливание"), |ui| {
+                for (m, n) in [
+                    (Motion::Still, tr(l, "Off", "Нет")),
+                    (Motion::Shimmer, tr(l, "My colors", "Свои цвета")),
+                    (Motion::Rainbow, "RGB"),
+                ] {
+                    if button(ui, n, p, next.motion == m).clicked() {
+                        next.motion = m;
                     }
                 }
-            }
-        });
+                if next.motion != Motion::Still {
+                    ui.add_space(8.);
+                    label(ui, tr(l, "Speed", "Скорость"), 14., p.soft);
+                    for n in 1..=5u8 {
+                        if button(ui, n.to_string(), p, next.speed == n).clicked() {
+                            next.speed = n;
+                        }
+                    }
+                }
+            });
+        }
         // Every other color follows from these, until it is set by hand.
         let shown = next.glass(ui.input(|i| i.time), self.state.reduced_motion);
-        for (own, i, n) in [
-            (&mut next.ground, 0, tr(l, "Background", "Фон")),
-            (&mut next.panel, 2, tr(l, "Panels", "Панели")),
-            (&mut next.words, 5, tr(l, "Text", "Текст")),
-            (&mut next.faint, 6, tr(l, "Small text", "Мелкий текст")),
-            (&mut next.paws, 11, tr(l, "Prints", "Следы")),
+        for (own, i, n, follows) in [
+            (
+                &mut next.ground,
+                0,
+                tr(l, "Background", "Фон"),
+                adapt.ground,
+            ),
+            (&mut next.panel, 2, tr(l, "Panels", "Панели"), adapt.panel),
+            (&mut next.words, 5, tr(l, "Text", "Текст"), adapt.words),
+            (
+                &mut next.faint,
+                6,
+                tr(l, "Small text", "Мелкий текст"),
+                adapt.faint,
+            ),
+            (&mut next.paws, 11, tr(l, "Prints", "Следы"), adapt.paws),
         ] {
+            // The cover decides about this one.
+            if adapt.on && follows {
+                continue;
+            }
             line(ui, p, n, |ui| {
                 ui.spacing_mut().interact_size = egui::vec2(54., 35.);
                 let mut c = own.unwrap_or(shown[i]);
