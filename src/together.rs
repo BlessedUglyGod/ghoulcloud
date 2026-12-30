@@ -109,6 +109,9 @@ pub struct View {
     pub people: Vec<Person>,
     pub calls: Vec<Call>,
     pub room: Option<Room>,
+    /// Conversations with something new in them.
+    #[serde(default)]
+    pub mail: u32,
 }
 impl View {
     /// Takes an answer. One that is older than what is known already is thrown away.

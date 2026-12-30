@@ -38,6 +38,10 @@ pub struct Chart {
     /// Best score for every level.
     pub best: [u32; 4],
     pub played: u32,
+    /// Its name on the server, when it was shared or came from there.
+    pub shared: String,
+    /// Somebody else made it.
+    pub by: String,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Level {

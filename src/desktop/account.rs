@@ -217,6 +217,27 @@ impl App {
             })));
         });
     }
+    /// A question to the part of the server where listeners share things. It is not SoundCloud.
+    pub(super) fn club_call(
+        &mut self,
+        mut body: serde_json::Value,
+        then: impl FnOnce(&mut App, Result<serde_json::Value, String>) + Send + 'static,
+    ) {
+        let (Some(session), Some(me)) = (self.account.clone(), &self.account_data) else {
+            return;
+        };
+        body["name"] = serde_json::json!(me.username);
+        body["urn"] = serde_json::json!(self.my_urn());
+        let tx = self.sender.clone();
+        thread::spawn(move || {
+            let answer = session.club(&body);
+            let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
+                if app.account.is_some() {
+                    then(app, answer);
+                }
+            })));
+        });
+    }
     pub(super) fn ask_feed(&mut self, more: bool) {
         let next = self.social.feed_next.take().filter(|_| more);
         self.ask(move |s| s.feed(next), move |a, r| a.feed_came(r, more));

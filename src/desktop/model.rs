@@ -48,6 +48,11 @@ enum Page {
     Feed,
     /// The rhythm game.
     Rhythm,
+    /// A shared rhythm with its marks and comments.
+    Map(String),
+    /// Private messages: all conversations, and one of them.
+    Talks,
+    Talk(String),
     /// One track with its comments, by the id it has here.
     Track(String),
     /// A playlist of anybody on SoundCloud.
@@ -205,6 +210,7 @@ struct App {
     discord_here: Option<bool>,
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
+    club: club_page::Club,
     rhythm: game::Rhythm,
     /// A round that runs. It has the whole window.
     game: Option<Box<game::Game>>,
@@ -263,6 +269,7 @@ impl App {
         let (sender, events) = mpsc::channel();
         Self {
             told: state.discord.clone(),
+            club: club_page::Club::default(),
             rhythm: game::Rhythm::default(),
             game: None,
             tints: HashMap::new(),

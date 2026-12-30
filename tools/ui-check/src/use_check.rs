@@ -647,6 +647,120 @@ fn rhythm_game(d: &mut Desk) {
     assert!((made.bpm - 120.).abs() < 1., "{}", made.bpm);
     let _ = l;
 }
+/// Shared rhythms with marks and comments, stickers, messages. The server's answers are laid out here.
+fn shared_things(d: &mut Desk) {
+    use serde_json::json;
+    let l = d.app.state.lang;
+    let put = |d: &mut Desk, op: &str, v: serde_json::Value| {
+        d.app.club.raw.insert(op.into(), v.to_string().into_bytes());
+    };
+    sign_in(&mut d.app);
+    d.app.account = Some(api::Session {
+        by_server: true,
+        ..Default::default()
+    });
+    let bob = json!({ "id": "bobbobbob", "name": "Bob", "urn": "soundcloud:users:5" });
+    let map = |like: i32, stars: f32| {
+        json!({
+            "id": "mapmapmap", "song": "songsong", "title": "Night Bus", "artist": "Fixture", "seconds": 120,
+            "maker": "Own", "count": 50, "plays": 3, "says": 2, "by": bob, "likes": 1, "stars": 4.5, "marks": 2,
+            "my": { "like": like, "stars": stars }, "mine": false,
+        })
+    };
+    let says = json!([
+        { "id": "say-one-1", "text": "half a star for this", "made": 1, "by": null },
+        { "id": "say-two-2", "to": "say-one-1", "text": "", "sticker": "pic", "made": 2, "by": bob },
+    ]);
+    let song = json!({ "song": "songsong", "title": "Night Bus", "artist": "Fixture", "seconds": 120, "maps": 1, "plays": 3 });
+    put(d, "songs", json!({ "songs": [song] }));
+    put(d, "maps", json!({ "maps": [map(0, 0.)] }));
+    put(
+        d,
+        "map",
+        json!({ "map": map(0, 0.), "hits": [[100, 50, 1]] }),
+    );
+    put(d, "vote", json!({ "map": map(1, 3.5) }));
+    put(d, "says", json!({ "says": says }));
+    put(d, "say", json!({ "says": says }));
+    let letters = json!({ "with": bob, "lines": [{ "id": "line-one", "text": "hi there", "made": 5, "mine": false }] });
+    put(d, "talk", letters.clone());
+    put(d, "write", letters);
+    put(
+        d,
+        "talks",
+        json!({ "talks": [{ "with": bob, "last": "hi there", "at": 5, "unread": 1 }] }),
+    );
+    files(d);
+    d.key(Key::Num6);
+    d.settle();
+    press(d, "Popular", "Популярное");
+    d.tap(d.named_like("Night Bus").center());
+    d.settle();
+    d.tap(d.named_like("Bob").center());
+    d.settle();
+    assert_eq!(d.app.page, Page::Map("mapmapmap".into()));
+    assert!(!d.texts("half a star for this").is_empty());
+    // Half stars: the left side of the fourth one.
+    let r = d.named(&format!("{} 3.5", tr(l, "Stars:", "Звёзд:")));
+    d.tap(r.center());
+    assert!(last(d).contains(r#""stars":3.5"#), "{}", last(d));
+    d.settle();
+    assert_eq!(d.app.club.open["mapmapmap"].my.stars, 3.5);
+    press(d, "Without my name", "Анонимно");
+    d.tap(
+        d.named(tr(l, "Write a comment", "Написать комментарий"))
+            .center(),
+    );
+    d.settle();
+    d.tick(0.05, vec![Input::Text("nice one".into())]);
+    press(d, "Send", "Отправить");
+    let sent = last(d);
+    assert!(
+        sent.contains("nice one") && sent.contains(r#""anon":true"#),
+        "{sent}"
+    );
+    // A sticker of somebody else is kept with one press and then sent.
+    let keep = tr(
+        l,
+        "Press to add to favorites",
+        "Нажми, чтобы добавить в избранные",
+    );
+    d.wheel(260.);
+    d.tap(d.named(keep).center());
+    d.settle();
+    assert_eq!(d.app.club.shelf.fav, ["pic"]);
+    d.wheel(-900.);
+    press(d, "Stickers", "Стикеры");
+    d.app.club.sent.insert("pic".into());
+    d.wheel(230.);
+    d.tap(
+        d.named(tr(l, "Send this sticker", "Отправить стикер"))
+            .center(),
+    );
+    d.settle();
+    let log = log(d);
+    let sent = log.iter().rfind(|x| x.contains(r#""op":"say""#)).unwrap();
+    assert!(sent.contains(r#""sticker":"pic""#), "{sent}");
+    assert_eq!(d.app.club.shelf.recent, ["pic"]);
+    d.wheel(-900.);
+    press(d, "Stickers", "Стикеры");
+    // A letter waits: the button in the head leads there.
+    d.app.follow_club(1000., &d.ctx.clone());
+    d.settle();
+    assert_eq!(d.app.club.unread, 1);
+    d.tap(
+        d.named_like(tr(l, "New messages", "Новые сообщения"))
+            .center(),
+    );
+    d.settle();
+    assert_eq!(d.app.page, Page::Talks);
+    d.tap(d.named_like("Bob").center());
+    d.settle();
+    assert_eq!(d.app.page, Page::Talk("bobbobbob".into()));
+    d.settle();
+    assert!(!d.texts("hi there").is_empty() || !d.names_with("hi there").is_empty());
+    assert_eq!(d.app.club.unread, 0);
+}
 fn cover_colors(d: &mut Desk) {
     let l = d.app.state.lang;
     files(d);
@@ -1369,6 +1483,7 @@ pub(super) fn run() {
             own_mark(&mut new());
             cover_colors(&mut new());
             rhythm_game(&mut new());
+            shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());
             together(&mut new());

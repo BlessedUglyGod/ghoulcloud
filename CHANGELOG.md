@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.21.0 · 2026-12-30 · Others
+- Rhythms can be shared. A list of popular tracks shows how many rhythms each has and how often they were played. Only the moments of the hits are sent, never music, and one plays them with a file of one's own.
+- Marks from half a star, likes and dislikes, comments with answers, with or without a name. Comments can be reported and their author hidden.
+- Stickers from any picture or from the clipboard, with a plain background cut out. As many favorites as one likes, recent ones first. A press keeps somebody else's.
+- Private messages: from a profile, from a comment, or under the envelope at the top. One can delete one's own lines and block people.
+- All this is stored sealed on the sign-in server. It is not end-to-end encrypted: the owner of the server holds the key, and the server knows who wrote without a name.
+
 ## 0.20.1 · 2026-12-30 · No empty covers
 - A playlist shows its own cover, or that of one of its tracks. A track without a cover shows the face of its author, as on SoundCloud.
 - What has neither gets a cover made from its name: two colors of its own and the first letter.

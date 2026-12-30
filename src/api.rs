@@ -181,6 +181,12 @@ impl Session {
             Way::Key { .. } => Err("Listening together needs the sign-in server".into()),
         }
     }
+    pub fn club(&self, body: &serde_json::Value) -> Result<serde_json::Value, String> {
+        match &self.way {
+            Way::Server { server, session } => server.club(session, body),
+            Way::Key { .. } => Err("Listening together needs the sign-in server".into()),
+        }
+    }
     pub fn together_bye(&self) -> Result<(), String> {
         let Way::Server { server, session } = &self.way else {
             return Ok(());

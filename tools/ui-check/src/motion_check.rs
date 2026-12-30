@@ -145,6 +145,10 @@ impl<'a> Desk<'a> {
             .unwrap_or_else(|| panic!("no control named {word:?}"))
             .1
     }
+    pub fn names_with(&self, part: &str) -> Vec<&str> {
+        let all = self.names.iter().map(|(n, _)| n.as_str());
+        all.filter(|n| n.contains(part)).collect()
+    }
     /// The upper or the lower one of two with the same name.
     pub fn named_in(&self, word: &str, lower: bool) -> Rect {
         let mut all: Vec<Rect> = self

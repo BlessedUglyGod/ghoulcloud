@@ -66,7 +66,7 @@ impl App {
         self.shelf = Shelf::Tracks;
         self.jump(page);
     }
-    fn go_back(&mut self) {
+    pub(super) fn go_back(&mut self) {
         let page = self.back.pop().unwrap_or(Page::CloudLibrary);
         self.jump(page);
     }
@@ -176,6 +176,12 @@ impl App {
                                 self.follow_button(ui, p, urn);
                             }
                             self.call_button(ui, p, urn);
+                            if !me && self.in_club() {
+                                let name = tr(l, "Write", "Написать");
+                                if button(ui, name, p, false).clicked() {
+                                    self.write_to(urn);
+                                }
+                            }
                             let mix = if me {
                                 tr(l, "My station", "Моя станция")
                             } else {

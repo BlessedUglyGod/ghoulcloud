@@ -64,6 +64,8 @@ mod api {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const UPDATES: bool = true;
 
+#[path = "../../../src/desktop/club_page.rs"]
+mod club_page;
 #[path = "../../../src/desktop/controls.rs"]
 mod controls;
 #[path = "../../../src/desktop/desk.rs"]
@@ -372,6 +374,36 @@ impl App {
     }
     fn words_of(&self, _: &Track) -> Option<String> {
         Some("[00:01.00] first line\n[00:03.50][00:06.00] twice".into())
+    }
+    fn club_call(
+        &mut self,
+        body: serde_json::Value,
+        then: impl FnOnce(&mut App, Result<serde_json::Value, String>) + Send + 'static,
+    ) {
+        let op = body["op"].as_str().unwrap_or_default().to_owned();
+        self.engine.did(format!("club {body}"));
+        // Answered at once from what the test has laid out.
+        let answer = self.club.raw.get(&op).cloned();
+        if let Some(a) = answer {
+            then(self, Ok(serde_json::from_slice(&a).unwrap()));
+        }
+    }
+    fn load_shelf(&mut self) {}
+    fn save_shelf(&mut self) {
+        self.engine.did("shelf");
+    }
+    fn pick_sticker(&mut self, _: &egui::Context) {
+        self.engine.did("pick sticker");
+    }
+    fn paste_sticker(&mut self, _: &egui::Context) {}
+    fn turn_cut(&mut self, _: &egui::Context) {}
+    fn keep_sticker(&mut self, _: &egui::Context) {}
+    fn sticker_file(&self, id: &str) -> Option<String> {
+        Some(format!("png of {id}"))
+    }
+    fn want_sticker(&mut self, _: &str, _: &egui::Context) {}
+    fn store_sticker(&mut self, _: &str) -> bool {
+        true
     }
     fn follow_name(&mut self, _: &egui::Context) {}
     fn pick_mark(&mut self, icon: bool) {

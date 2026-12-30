@@ -22,6 +22,11 @@ impl App {
         }
         let name = self.account_data.as_ref().map(|d| d.username.clone());
         let me = (name, self.state.visible == Some(true));
+        // The variant for pictures runs with somebody's real sign-in: it must not walk into the
+        // session they are listening in.
+        if cfg!(feature = "puppet") {
+            return;
+        }
         if self.told_party != me && self.account.as_ref().is_none_or(|s| s.by_server()) {
             self.party.me(me
                 .0

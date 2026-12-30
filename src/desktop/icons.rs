@@ -30,6 +30,7 @@ pub(super) enum Icon {
     Feed,
     Repost,
     Rhythm,
+    Mail,
 }
 /// Icons are designed on a 24 by 24 field around the center of `r`.
 pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
@@ -51,6 +52,17 @@ pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
         Icon::Prev => {
             solid(&[(5., -6.), (5., 6.), (-4., 0.)]);
             line(&[(-6., -6.), (-6., 6.)]);
+        }
+        Icon::Mail => {
+            line(&[
+                (-8., -5.5),
+                (8., -5.5),
+                (8., 6.),
+                (-8., 6.),
+                (-8., -5.5),
+                (0., 1.5),
+                (8., -5.5),
+            ]);
         }
         Icon::Rhythm => {
             a.circle_stroke(m, 8. * k, pen);

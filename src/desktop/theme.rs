@@ -85,7 +85,23 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 63] = [
+    const KNOWN: [(&str, &str); 70] = [
+        ("This is not there any more", "Этого уже нет."),
+        (
+            "There is no room for more, delete something first",
+            "Больше не помещается, сначала удали что-нибудь.",
+        ),
+        (
+            "One's own rhythm cannot be marked",
+            "Свой ритм оценить нельзя.",
+        ),
+        ("Only its author can do this", "Это может только автор."),
+        (
+            "Messages between you two are blocked",
+            "Переписка с этим человеком заблокирована.",
+        ),
+        ("This sticker is not there any more", "Этого стикера уже нет."),
+        ("This is too large to be sent", "Это слишком большое для отправки."),
         (
             "This file is too long for a round",
             "Этот файл слишком длинный для игры.",

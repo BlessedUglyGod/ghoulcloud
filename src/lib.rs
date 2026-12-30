@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod club;
 pub mod flow;
 pub mod hls;
 pub mod mark;

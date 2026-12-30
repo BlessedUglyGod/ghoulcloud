@@ -70,6 +70,7 @@ pub(super) struct Rhythm {
     pub busy: Option<String>,
     pub trouble: String,
     drop: Option<u64>,
+    popular: bool,
 }
 
 fn key_name(l: Language, key: u16) -> String {
@@ -206,6 +207,19 @@ impl App {
             "Наводишься на кружочек и бьёшь в ритм кнопкой мыши или любой клавишей. Ритм приложение найдёт само, или настучи свой. Игра работает с файлами с этого ПК: правила SoundCloud не разрешают игры с их треками.",
         );
         label(ui, text, 14., p.soft);
+        ui.horizontal(|ui| {
+            let popular = self.rhythm.popular;
+            if button(ui, tr(l, "My tracks", "Мои треки"), p, !popular).clicked() {
+                self.rhythm.popular = false;
+            }
+            if button(ui, tr(l, "Popular", "Популярное"), p, popular).clicked() {
+                self.rhythm.popular = true;
+            }
+        });
+        if self.rhythm.popular {
+            self.popular(ui, p);
+            return;
+        }
         let rows: Vec<Track> = self
             .state
             .tracks
@@ -271,6 +285,7 @@ impl App {
                 self.rhythm.chart = None;
                 self.rhythm.trouble.clear();
                 self.listen_to(t);
+                self.ask_maps_for(t);
             }
         }
     }
@@ -305,6 +320,9 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     for (i, x) in all.iter().enumerate() {
                         let name = match x.maker {
+                            _ if !x.by.is_empty() => {
+                                format!("{}: {}", tr(l, "From", "От"), x.by)
+                            }
                             Maker::Auto => tr(l, "Auto (beta)", "Авто (бета)").into(),
                             Maker::Tempo => {
                                 format!("{} {}", tr(l, "By my tempo", "По моему темпу"), i + 1)
@@ -372,7 +390,22 @@ impl App {
                         start = Some((Mode::Record, 0));
                     }
                 }
-                if let Some(c) = chosen.as_ref().filter(|c| c.maker != Maker::Auto) {
+                let fresh = |c: &&Chart| c.maker != Maker::Auto && c.shared.is_empty();
+                if let Some(c) = chosen.as_ref().filter(fresh).filter(|_| self.in_club()) {
+                    let name = tr(l, "Share", "Поделиться");
+                    let hint = tr(
+                        l,
+                        "Others who have this track will see the rhythm, without the music itself",
+                        "Ритм увидят все, у кого есть этот трек. Сама музыка никуда не уходит",
+                    );
+                    if button(ui, name, p, false).on_hover_text(hint).clicked() {
+                        self.share_chart(&c.clone(), t.seconds.unwrap_or_default());
+                    }
+                }
+                if let Some(c) = chosen
+                    .as_ref()
+                    .filter(|c| c.maker != Maker::Auto || !c.by.is_empty())
+                {
                     let sure = self.rhythm.drop == Some(c.id);
                     let name = if sure {
                         tr(l, "Really delete?", "Точно удалить?")
@@ -408,9 +441,17 @@ impl App {
                 }
             });
         });
+        if self.club.maps.get(&t.id).is_some_and(|m| !m.is_empty()) {
+            let name = tr(l, "Shared for this track", "Общие ритмы для этого трека");
+            pages::part(ui, p, name);
+            self.map_rows(ui, p, &t.id);
+        }
         if let Some((mode, chart)) = start {
             self.start_game(ui.ctx(), t, mode, chart);
         }
+    }
+    pub(super) fn play_chart(&mut self, ctx: &egui::Context, t: &Track, chart: u64) {
+        self.start_game(ctx, t, Mode::Play, chart);
     }
     fn start_game(&mut self, ctx: &egui::Context, t: &Track, mode: Mode, chart: u64) {
         if self.in_room() {
@@ -600,6 +641,9 @@ impl App {
         if g.stage == Stage::Over && !g.record && g.mode == Mode::Play {
             g.record = true;
             let level = g.level as usize;
+            let shared = self.rhythm.charts.iter().find(|c| c.id == g.chart);
+            let shared = shared.map(|c| c.shared.clone()).unwrap_or_default();
+            self.count_play(&shared);
             if let Some(c) = self.rhythm.charts.iter_mut().find(|c| c.id == g.chart) {
                 c.played += 1;
                 c.best[level] = c.best[level].max(g.round.score);

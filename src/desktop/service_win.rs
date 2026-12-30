@@ -133,6 +133,20 @@ impl Server {
             .map_err(|_| unreachable())?;
         Self::answer(res)
     }
+    /// Rhythms, comments, stickers and messages.
+    pub fn club(
+        &self,
+        session: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let res = client()?
+            .post(self.at("/v1/club")?)
+            .bearer_auth(session)
+            .json(body)
+            .send()
+            .map_err(|_| unreachable())?;
+        Self::answer(res)
+    }
     /// True when SoundCloud confirmed that the permission is gone.
     pub fn leave(&self, session: &str) -> Result<bool, String> {
         #[derive(Deserialize)]

@@ -359,6 +359,9 @@ impl eframe::App for App {
         self.follow_party(ctx);
         let (now, seen) = ctx.input(|i| (i.time, i.viewport().minimized != Some(true)));
         self.show_wanted(now);
+        if seen {
+            self.follow_club(now, ctx);
+        }
         self.listen_closely(seen);
 
         // The catalog answers while you type, half a second after the last letter.

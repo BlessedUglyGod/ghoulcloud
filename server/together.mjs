@@ -247,7 +247,8 @@ export function together(o) {
     },
   };
 
-  function view(user, p, seen) {
+  const view = async (user, p, seen) => ({ ...look(user, p, seen), mail: await o.unread?.(user) ?? 0 });
+  function look(user, p, seen) {
     const room = rooms.get(p.room);
     const online = [...people].filter(([u, x]) => u !== user && x.visible && x.name && now() - x.seen < GONE);
     return {
@@ -273,7 +274,7 @@ export function together(o) {
     await sweep();
     if (b.op === 'wait') {
       const mark = () => {
-        const { now: _, ...v } = view(user, p);
+        const { now: _, ...v } = look(user, p);
         return JSON.stringify(v);
       };
       const before = mark();
@@ -319,6 +320,7 @@ export function together(o) {
     if (b.op !== 'hello') wake(everybody().filter((u) => u !== user || b.op !== 'decline'));
     return view(user, p);
   }
+  act.wake = wake;
   /** Signed out or taken out by the owner. */
   act.forget = async (user) => {
     await load();

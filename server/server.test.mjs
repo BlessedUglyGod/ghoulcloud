@@ -429,6 +429,99 @@ test('together: bad input and limits', async (t) => {
   assert.equal((await a('add', { items: [list(200), list(190)] })).status, 200);
   assert.equal((await a('add', { items: [list(20)] })).error, 'queue_full');
 });
+test('club: rhythms, marks and comments', async (t) => {
+  const { s, bob } = await pair(t);
+  const code = await s.invite(2);
+  const ann = (await s.signIn('ann', code)).session;
+  const say = (who, name) => (op, more) => s.call('POST', '/v1/club', { op, name, urn: `soundcloud:users:${name}`, ...more }, who);
+  const [a, b] = [say(ann, 'ann'), say(bob, 'bob')];
+  assert.equal((await s.call('POST', '/v1/club', { op: 'songs' })).status, 401);
+  const hits = [[100, 50, 1], [600, 90, 2], [1100, 50, 1], [1600, 50, 1]];
+  const made = { title: 'Night  Bus (Remix)', artist: 'Fixture', seconds: 120, maker: 'Own', bpm: 0, hits };
+  for (const wrong of [{ hits: hits.slice(1) }, { hits: [...hits].reverse() }, { hits: [[1, 2]] }, { title: ' ' }, { maker: 'x' }, { seconds: -1 }]) {
+    assert.equal((await a('publish', { ...made, ...wrong })).status, 400);
+  }
+  const m = (await a('publish', made)).map;
+  assert.deepEqual([m.by.name, m.by.urn, m.mine, m.count], ['ann', 'soundcloud:users:ann', true, 4]);
+  // Somebody else has the same song under a slightly different name.
+  const found = (await b('maps', { title: 'night bus remix', artist: 'FIXTURE', seconds: 121 })).maps;
+  assert.deepEqual([found.length, found[0].id, found[0].mine], [1, m.id, false]);
+  assert.equal((await b('maps', { title: 'night bus remix', artist: 'fixture', seconds: 150 })).maps.length, 0, 'another version of it');
+  assert.deepEqual((await b('map', { id: m.id })).hits, hits);
+  await b('played', { id: m.id });
+  assert.deepEqual((await b('songs')).songs.map((x) => [x.title, x.maps, x.plays]), [['Night Bus (Remix)', 1, 1]]);
+  // Half a star, counted once however often it is changed. Not for oneself.
+  await b('vote', { id: m.id, stars: 5 });
+  const v = (await b('vote', { id: m.id, stars: 0.5, like: -1 })).map;
+  assert.deepEqual([v.stars, v.marks, v.dislikes, v.my], [0.5, 1, 1, { like: -1, stars: 0.5 }]);
+  assert.equal((await b('vote', { id: m.id, stars: 0.3 })).status, 400);
+  assert.equal((await a('vote', { id: m.id, stars: 5 })).error, 'own_map');
+  // Comments: with a name, without one, an answer, a sticker.
+  const png = `iVBORw0KGgo${'A'.repeat(60)}`;
+  const pic = (await b('addsticker', { png })).id;
+  assert.equal((await a('sticker', { id: pic })).png, png);
+  assert.equal((await b('addsticker', { png: '<svg>' })).status, 400);
+  let rows = (await b('say', { id: m.id, text: 'who made this', anon: true })).says;
+  assert.deepEqual([rows[0].by, rows[0].mine], [null, true]);
+  rows = (await a('say', { id: m.id, text: '', sticker: pic, to: rows[0].id })).says;
+  assert.deepEqual([rows[1].to, rows[1].sticker, rows[1].by.name, rows[0].by, rows[0].mine], [rows[0].id, pic, 'ann', null, false]);
+  assert.ok(!JSON.stringify(rows[0]).includes('bob'), 'nothing tells who it was');
+  assert.equal((await a('say', { id: m.id, text: ' ' })).status, 400);
+  assert.equal((await a('say', { id: m.id, text: 'x', to: 'not-there-1' })).status, 404);
+  assert.equal((await a('unsay', { id: m.id, say: rows[0].id })).error, 'not_your_own');
+  // Shut out without a name: gone for ann, and bob's next one as well.
+  assert.equal((await a('report', { id: m.id, say: rows[0].id, block: true })).says.length, 1);
+  await b('say', { id: m.id, text: 'again', anon: true });
+  assert.equal((await a('says', { id: m.id })).says.length, 1);
+  assert.equal((await b('unpublish', { id: m.id })).error, 'not_your_own');
+  for (const x of ['who made this', 'Night', '"ann"', png]) assert.ok(!s.file().includes(x), `${x} is sealed`);
+  await a('unpublish', { id: m.id });
+  assert.equal((await b('says', { id: m.id })).error, 'gone');
+  assert.ok(!/"(map|hits|vote|say|song):/.test(s.file()));
+  assert.equal((await b('songs')).songs.length, 0);
+});
+test('club: a rhythm takes little room', async () => {
+  const { pack, unpack } = await import('./club.mjs');
+  const hits = Array.from({ length: 600 }, (_, i) => [i * 331 + i % 7, i % 101, i % 8 + 1]);
+  hits.push([7_200_000, 100, 8]);
+  assert.deepEqual(unpack(pack(hits)), hits);
+  assert.ok(pack(hits).length < 3300, String(pack(hits).length));
+});
+test('club: messages between two people', async (t) => {
+  const { s, bob, a: annTogether } = await pair(t, { hold: 300 });
+  const code = await s.invite(3);
+  const [ann, eve] = [(await s.signIn('ann', code)).session, (await s.signIn('demo', code)).session];
+  const say = (who, name) => (op, more) => s.call('POST', '/v1/club', { op, name, urn: `soundcloud:users:${name}`, ...more }, who);
+  const [a, b, e] = [say(ann, 'ann'), say(bob, 'bob'), say(eve, 'demo')];
+  await Promise.all([a('talks'), b('talks'), e('talks')]);
+  const to = (await a('find', { who: 'soundcloud:users:bob' })).person;
+  assert.equal(to.name, 'bob');
+  assert.equal((await a('find', { who: 'soundcloud:users:nobody' })).person, null);
+  assert.equal((await a('write', { with: 'nobody-here-1', text: 'x' })).error, 'not_here');
+  // An open window hears of it at once.
+  await s.call('POST', '/v1/together', { op: 'hello', name: 'bob', visible: true }, bob);
+  const waits = s.call('POST', '/v1/together', { op: 'wait', rev: 0 }, bob);
+  await new Promise((ok) => setTimeout(ok, 60));
+  await a('write', { with: to.id, text: 'hi  bob' });
+  assert.equal((await waits).mail, 1);
+  const me = (await b('talks')).talks[0];
+  assert.deepEqual([me.with.name, me.last, me.unread], ['ann', 'hi bob', 1]);
+  const read = await b('talk', { with: me.with.id });
+  assert.deepEqual(read.lines.map((l) => [l.text, l.mine]), [['hi bob', false]]);
+  assert.equal((await s.call('POST', '/v1/together', { op: 'hello' }, bob)).mail, 0);
+  const back = await b('write', { with: me.with.id, text: 'yo' });
+  assert.equal(back.lines.length, 2);
+  assert.equal((await b('unwrite', { with: me.with.id, line: back.lines[0].id })).error, 'not_your_own');
+  assert.equal((await b('unwrite', { with: me.with.id, line: back.lines[1].id })).lines.length, 1);
+  // A third person sees nothing of it.
+  assert.equal((await e('talks')).talks.length, 0);
+  assert.equal((await e('talk', { with: to.id })).lines.length, 0);
+  await b('block', { with: me.with.id, on: true });
+  assert.equal((await a('write', { with: to.id, text: 'x' })).error, 'blocked');
+  await b('block', { with: me.with.id, on: false });
+  assert.equal((await a('write', { with: to.id, text: 'x' })).status, 200);
+  assert.ok(!s.file().includes('hi bob') && annTogether);
+});
 test('unused sessions are revoked after 180 days', async (t) => {
   const s = await stage(t);
   const code = await s.invite(2);

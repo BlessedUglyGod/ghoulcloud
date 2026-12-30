@@ -13,7 +13,9 @@ const KEYS: [egui::Key; 8] = [
     egui::Key::Num7,
     egui::Key::Num8,
 ];
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 17] = [
+    "club-comment",
+    "club-letter",
     "icon-letters",
     "app-name",
     "mark-letters",
@@ -86,7 +88,7 @@ impl Plan {
         let search = Rect::from_min_max(
             pos2(content.left() + 46., cy - 21.),
             pos2(
-                (content.left() + 46. + 640.).min(queue.left() - 14.),
+                (content.left() + 46. + 640.).min(queue.left() - 58.),
                 cy + 21.,
             ),
         );
@@ -414,6 +416,8 @@ impl App {
             p.text,
             Align2::LEFT_CENTER,
         );
+        let mail = pos2(plan.queue.left() - 27., plan.queue.center().y);
+        club_page::mail_button(self, ui, Rect::from_center_size(mail, Vec2::splat(38.)), p);
         if let Some(from) = self.updated_from.clone() {
             // A small mark, nothing more. It tells its story on hover and goes on a click.
             let at = pos2(plan.menu.right() - 13., plan.search.center().y);

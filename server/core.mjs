@@ -3,6 +3,7 @@
 // Cloudflare. The desktop app gets short-lived access tokens of its own listener, nothing else.
 // What is kept, for how long and why: docs/AUTH_ARCHITECTURE.md and the /privacy page below.
 
+import { club } from './club.mjs';
 import { together } from './together.mjs';
 
 const enc = new TextEncoder();
@@ -66,7 +67,8 @@ export function broker(o) {
   const hits = new Map();
   const taken = new Set(); // names that are being used up right now
   const refreshing = new Map(); // a SoundCloud refresh token works once
-  const act = together({ now, random, hash: s256, store, box: safe, hold: o.hold });
+  const act = together({ now, random, hash: s256, store, box: safe, hold: o.hold, unread: (user) => talk.unread(user) });
+  const talk = club({ now, random, hash: s256, store, box: safe, limit, wake: (users) => act.wake(users) });
 
   function limit(who, max) {
     const t = now();
@@ -166,6 +168,7 @@ export function broker(o) {
       if (now() > v.until + 30 * DAY && !(await users()).some(([, u]) => u.invite === v.id)) await store.delete(name);
     }
     for (const [name, v] of await store.list({ prefix: 'session:' })) if (now() - v.seen > IDLE) await end(name, v);
+    await talk.sweep();
   }
   async function admin(req) {
     limit('admin', 60);
@@ -295,6 +298,12 @@ export function broker(o) {
       limit(`together ${s.name}`, 150);
       return act(s.row.user, body);
     },
+    /** Rhythms, comments, stickers and messages, see club.mjs. */
+    async 'POST /v1/club'(req, body) {
+      const s = await session(req);
+      limit(`club ${s.name}`, 240);
+      return talk(s.row.user, body);
+    },
     async 'DELETE /v1/session'(req) {
       const s = await session(req);
       await act.forget(s.row.user);
@@ -342,6 +351,7 @@ export function broker(o) {
       for (const [person] of go) {
         await store.delete(person);
         await act.forget(person.slice(5));
+        await talk.forget(person.slice(5));
         for (const [s, v] of await store.list({ prefix: 'session:' })) if (`user:${v.user}` === person) await end(s, v);
       }
       if (name && came.length > go.length) await store.put(name, { ...row, left: 0, until: Math.min(row.until, now()) });
@@ -372,7 +382,7 @@ export function broker(o) {
       if (!route) throw new Stop(404, 'not_found');
       let body = {};
       if (req.method === 'POST' || req.method === 'PATCH') {
-        const most = url.pathname === '/v1/together' ? 131_072 : 4096; // a whole playlist
+        const most = ['/v1/together', '/v1/club'].includes(url.pathname) ? 131_072 : 4096; // a whole playlist, a rhythm
         if (Number(req.headers.get('content-length')) > most) throw new Stop(413, 'too_large');
         const text = await req.text();
         if (text.length > most) throw new Stop(413, 'too_large');
@@ -406,8 +416,9 @@ function privacy(o) {
 <h2>Что читает приложение</h2><p>Имя профиля, лайки, плейлисты и сведения о треках твоего аккаунта SoundCloud. Приложение их только читает. Меняет оно одно: лайк станции, когда ты сам нажимаешь её сердце. SoundCloud не умеет выдавать доступ только на чтение, поэтому на его странице разрешение может звучать шире.</p>
 <h2>Что хранит сервер</h2><p>Зашифрованный доступ к SoundCloud, зашифрованную метку аккаунта без имени, приглашение, по которому ты вошёл, дату входа и дату последнего использования. Пароль SoundCloud сервер не видит. Лайки и плейлисты через сервер не проходят и на нём не хранятся. Сетевой адрес держится в памяти не дольше нужного, чтобы остановить перебор.</p>
 <h2>Слушать вместе</h2><p>Только если ты сам этим пользуешься. Пока открыт общий сеанс, сервер держит зашифрованными его очередь (названия и ссылки треков) и имена профилей участников. Сеанс стирается, когда выходит последний, или через 12 часов. Если ты разрешил показывать себя в списке людей, другие участники NullCloud видят имя твоего профиля SoundCloud и могут его открыть, пока приложение открыто. Это только в памяти.</p><h2>Что хранит твой компьютер</h2><p>Зашифрованный Windows вход и, если ты сам сохранил трек SoundCloud, его название и ссылку. Лайки, плейлисты и звук треков живут в памяти до закрытия приложения. Музыка идёт прямо с SoundCloud, мимо сервера.</p>
+<h2>Ритмы, комментарии, стикеры, сообщения</h2><p>Только то, что ты сам отправишь: ритм твоего трека (название и моменты ударов, без музыки), оценки, комментарии, стикеры и личные сообщения. Всё хранится зашифрованным, пока ты это не удалишь или пока ответственный не удалит твой доступ; из одной переписки остаются последние 300 сообщений. Имя автора анонимного комментария не видит никто из пользователей, но сервер его знает, чтобы можно было удалить своё или закрыть доступ нарушителю. Ключ от хранилища есть у ответственного, поэтому это не переписка со сквозным шифрованием.</p>
 <h2>Когда это удаляется</h2><p>Сразу, когда ты нажимаешь «Выйти»: сервер отзывает доступ и стирает его. Если не пользоваться приложением 180 дней, доступ удаляется при следующем входе любого участника. Чтобы удалить и метку аккаунта, напиши ответственному. Доступ можно отозвать и на SoundCloud, в настройках подключённых приложений.</p>
 <h2>Кому передаётся</h2><p>Никому, кроме SoundCloud. Рекламы, оплаты и слежки нет.</p>
 <hr><h1>In English</h1>
-<p>NullCloud is a private, free app for friends, not affiliated with SoundCloud. Responsible: ${contact}. The app reads your profile, likes, playlists, feed, recently played tracks, follows and track details with their comments. It changes something on SoundCloud only when you press it yourself: a like, a repost, a follow or a comment. SoundCloud has no read-only permission. This server stores your encrypted SoundCloud access, an encrypted account label without a name, the invitation you used, and the dates of sign-in and last use. It never sees your password, likes or playlists. If you listen together, it keeps the shared queue (titles and links of tracks) and the profile names of those taking part, encrypted, until the last one leaves or for 12 hours. If you allow it, others in NullCloud see your SoundCloud name and can open your profile while the app is open. Your PC keeps the sign-in encrypted by Windows and the title and link of tracks you saved yourself. Music comes straight from SoundCloud, not through this server, and is not saved. Signing out revokes and deletes the access at once. Access unused for 180 days is deleted at the next sign-in of any member. Ask the responsible person to delete the account label. Nothing is shared with anyone but SoundCloud. No ads, payments or tracking.</p>`;
+<p>NullCloud is a private, free app for friends, not affiliated with SoundCloud. Responsible: ${contact}. The app reads your profile, likes, playlists, feed, recently played tracks, follows and track details with their comments. It changes something on SoundCloud only when you press it yourself: a like, a repost, a follow or a comment. SoundCloud has no read-only permission. This server stores your encrypted SoundCloud access, an encrypted account label without a name, the invitation you used, and the dates of sign-in and last use. It never sees your password, likes or playlists. If you listen together, it keeps the shared queue (titles and links of tracks) and the profile names of those taking part, encrypted, until the last one leaves or for 12 hours. What you send yourself is kept encrypted until you delete it or your access is removed: rhythms (the title of the track and the moments of the beats, no music), marks, comments, stickers and private messages, of which the last 300 in a conversation stay. No user sees who wrote an anonymous comment, the server knows it. The responsible person has the key of the storage, so messages are not end-to-end encrypted. If you allow it, others in NullCloud see your SoundCloud name and can open your profile while the app is open. Your PC keeps the sign-in encrypted by Windows and the title and link of tracks you saved yourself. Music comes straight from SoundCloud, not through this server, and is not saved. Signing out revokes and deletes the access at once. Access unused for 180 days is deleted at the next sign-in of any member. Ask the responsible person to delete the account label. Nothing is shared with anyone but SoundCloud. No ads, payments or tracking.</p>`;
 }
