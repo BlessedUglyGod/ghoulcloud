@@ -3,7 +3,7 @@
 use super::*;
 use egui::{pos2, vec2, Align2};
 use ghoulcloud::Nav;
-const KEYS: [egui::Key; 7] = [
+const KEYS: [egui::Key; 8] = [
     egui::Key::Num1,
     egui::Key::Num2,
     egui::Key::Num3,
@@ -11,6 +11,7 @@ const KEYS: [egui::Key; 7] = [
     egui::Key::Num5,
     egui::Key::Num6,
     egui::Key::Num7,
+    egui::Key::Num8,
 ];
 const FIELDS: [&str; 15] = [
     "icon-letters",
@@ -59,13 +60,14 @@ impl Plan {
         );
         let bottom = player.top() - 12.;
         let left = board.left() + 16.;
-        // Seven entries leave room for the playlists in a low window as well.
+        // The entries leave room for the playlists in a low window as well.
         let step = match size.y {
-            y if y < 680. => 36.,
-            _ if narrow => 40.,
-            _ => 44.,
+            y if y < 680. => 32.,
+            _ if narrow => 36.,
+            _ => 40.,
         };
-        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * 7. + 14.));
+        let entries = Nav::DEFAULT.len() as f32;
+        let menu = Rect::from_min_size(pos2(left, top), vec2(rail, step * entries + 14.));
         let lists = Rect::from_min_max(pos2(left, menu.bottom() + 10.), pos2(left + rail, bottom));
         let wide = size.x >= 1180. && deck_in_use;
         let side_w = (size.x * 0.21).clamp(258., 350.);
@@ -135,6 +137,7 @@ fn nav(lang: Language, n: Nav) -> (Page, &'static str, Icon) {
             tr(lang, "Together", "Вместе"),
             Icon::Together,
         ),
+        Nav::Rhythm => (Page::Rhythm, tr(lang, "Rhythm", "Ритм"), Icon::Rhythm),
         Nav::Account => (
             Page::CloudLibrary,
             tr(lang, "Account", "Аккаунт"),
@@ -275,6 +278,9 @@ impl App {
         ctx.set_style(s);
     }
     pub(super) fn desk(&mut self, ctx: &egui::Context) {
+        if self.game_screen(ctx) {
+            return;
+        }
         self.shortcuts(ctx);
         let (now, seen, focused) =
             ctx.input(|i| (i.time, i.viewport().minimized != Some(true), i.focused));

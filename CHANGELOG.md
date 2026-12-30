@@ -2,6 +2,14 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.20.0 · 2026-12-30 · Rhythm
+- A rhythm game in a tab of its own. Aim at a circle and hit it on the beat with the left or right mouse button, Z, X or any other key. Four levels with stars, combo, accuracy, a rank, hit sounds, and a counter for every key.
+- It plays with music files from this PC. The rules of SoundCloud do not allow games with its tracks.
+- The rhythm comes from the sound of the file (auto, beta), from eight taps that give the tempo, or from a recording of your own. Keys pressed together become a circle that needs as many keys.
+- Presses are timed a thousand times a second, not by frames. Frames, their time and the longest one are shown in the corner.
+- Words of the song appear behind the circles when the file or a .lrc next to it has them with times.
+- The menu has eight entries now, Rhythm is the sixth.
+
 ## 0.19.0 · 2026-12-30 · Colors of the cover
 - A theme that takes its colors from the cover of the track that plays and flows into the next one. One color wins, so that a colorful cover does not turn the window into a fair. A gradient with the second color is a switch.
 - Buttons, background, panels, text, small text and prints follow the cover or keep your own color, each by itself. So do the left panels, the middle, the track on the right and the player.

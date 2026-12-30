@@ -1,0 +1,1055 @@
+//! The rhythm game: its tab, the round on the whole window, recording a rhythm of one's own.
+//! The rules are in rhythm.rs, the exact moments of the keys come from fingers.rs.
+use super::*;
+use egui::{pos2, vec2, Align2, Painter, Shape};
+use fingers::{Fingers, Tap};
+use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Level, Maker, Round, HIGH, WIDE};
+
+/// Silence before the first sound, to get ready.
+const LEAD: f64 = 2200.;
+const TAPS: usize = 8;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Play,
+    Record,
+    Tempo,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Run,
+    Pause,
+    Over,
+}
+struct Burst {
+    at: Pos2,
+    born: f64,
+    grade: Grade,
+}
+/// A key and how often it was pressed.
+struct Finger {
+    key: u16,
+    count: u32,
+    last: f64,
+}
+pub(super) struct Game {
+    mode: Mode,
+    stage: Stage,
+    track: Track,
+    chart: u64,
+    level: Level,
+    round: Round,
+    /// Where the track is for the ear, in milliseconds, and the window's time of the last frame.
+    ms: f64,
+    last: f64,
+    started: bool,
+    /// When the deck was last told to play. It takes a moment to obey.
+    woke: f64,
+    fingers: Fingers,
+    keys: Vec<Finger>,
+    taps: Vec<(u32, u16)>,
+    bursts: Vec<Burst>,
+    /// Lines of the song with their moments, when the file has them.
+    lyrics: Vec<(u32, String)>,
+    combo_at: f64,
+    /// Lengths of the last frames in seconds, and the number that is shown for a while.
+    frames: std::collections::VecDeque<f64>,
+    rate: (f64, String),
+    record: bool,
+    was_full: bool,
+}
+/// What the tab shows.
+#[derive(Default)]
+pub(super) struct Rhythm {
+    pub charts: Vec<Chart>,
+    pub loaded: bool,
+    pick: Option<String>,
+    chart: Option<u64>,
+    /// The sound of a few tracks, already listened to.
+    pub ears: Vec<(String, Arc<rhythm::Ear>)>,
+    pub busy: Option<String>,
+    pub trouble: String,
+    drop: Option<u64>,
+}
+
+fn key_name(l: Language, key: u16) -> String {
+    match key {
+        1 => tr(l, "LMB", "ЛКМ").into(),
+        2 => tr(l, "RMB", "ПКМ").into(),
+        4 => tr(l, "Wheel", "Колесо").into(),
+        5 | 6 => format!("M{key}"),
+        0x08 => "⌫".into(),
+        0x09 => "Tab".into(),
+        0x0D => "Enter".into(),
+        0x10 => "Shift".into(),
+        0x11 => "Ctrl".into(),
+        0x12 => "Alt".into(),
+        0x20 => tr(l, "Space", "Пробел").into(),
+        0x25 => "←".into(),
+        0x26 => "↑".into(),
+        0x27 => "→".into(),
+        0x28 => "↓".into(),
+        0x30..=0x39 | 0x41..=0x5A => (key as u8 as char).to_string(),
+        0x60..=0x69 => format!("N{}", key - 0x60),
+        0x70..=0x7B => format!("F{}", key - 0x6F),
+        _ => format!("#{key}"),
+    }
+}
+/// "[01:23.45] words", as many music files carry them.
+fn timed_lines(text: &str) -> Vec<(u32, String)> {
+    let mut out = vec![];
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let mut rest = line.trim();
+        let mut at = vec![];
+        while let Some((stamp, more)) = rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+            let time = stamp.split_once(':').and_then(|(m, s)| {
+                Some(m.parse::<f32>().ok()? * 60. + s.replace(':', ".").parse::<f32>().ok()?)
+            });
+            rest = more.trim();
+            match time {
+                Some(t) => at.push((t * 1000.) as u32),
+                None => break,
+            }
+        }
+        out.extend(at.into_iter().map(|t| (t, rest.to_owned())));
+    }
+    out.sort();
+    out
+}
+fn grade_color(g: Grade, p: Palette) -> C {
+    match g {
+        Grade::Great => p.accent,
+        Grade::Good => mix(p.accent, p.text, 0.5),
+        Grade::Late => p.soft,
+        Grade::Miss => C::from_rgb(235, 72, 72),
+    }
+}
+/// From the field of the rules to the window.
+#[derive(Clone, Copy)]
+struct Field {
+    from: Pos2,
+    k: f32,
+}
+impl Field {
+    fn of(view: Rect) -> Self {
+        let k = (view.width() * 0.84 / WIDE).min((view.height() - 170.).max(120.) / HIGH);
+        let size = vec2(WIDE, HIGH) * k;
+        let middle = view.center() + vec2(0., 6.);
+        Self {
+            from: middle - size * 0.5,
+            k,
+        }
+    }
+    fn at(&self, c: &Circle) -> Pos2 {
+        self.from + vec2(c.x, c.y) * self.k
+    }
+    fn back(&self, p: Pos2) -> (f32, f32) {
+        let v = (p - self.from) / self.k;
+        (v.x, v.y)
+    }
+}
+
+impl Game {
+    fn sync(&mut self, now: f64, deck: &Deck, lag: f64) {
+        let dt = (now - self.last).clamp(0., 0.25) * 1000.;
+        self.frames.push_back(dt);
+        if self.frames.len() > 120 {
+            self.frames.pop_front();
+        }
+        // Four times a second is as often as anybody can read it.
+        if now - self.rate.0 > 0.25 {
+            let mean = self.frames.iter().sum::<f64>() / self.frames.len() as f64;
+            let worst = self.frames.iter().copied().fold(0., f64::max);
+            let fps = 1000. / mean.max(0.1);
+            self.rate = (
+                now,
+                format!("{fps:.0} FPS  ·  {mean:.1} ms  ·  max {worst:.0}"),
+            );
+        }
+        self.last = now;
+        if self.stage != Stage::Run {
+            return;
+        }
+        self.ms += dt;
+        if self.started && deck.playing {
+            // The sound leads. Its clock moves in small steps, so it is followed gently.
+            let off = deck.position().as_secs_f64() * 1000. - lag - self.ms;
+            self.ms += if off.abs() > 90. { off } else { off * 0.08 };
+        }
+    }
+    fn count(&mut self, key: u16, now: f64) {
+        match self.keys.iter_mut().find(|k| k.key == key) {
+            Some(k) => {
+                k.count += 1;
+                k.last = now;
+            }
+            None => self.keys.push(Finger {
+                key,
+                count: 1,
+                last: now,
+            }),
+        }
+    }
+}
+impl App {
+    pub(super) fn rhythm_page(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        self.load_charts();
+        pages::head(ui, p, tr(l, "Rhythm", "Ритм"), |ui| {
+            if button(ui, tr(l, "Add files", "Добавить файлы"), p, false).clicked() {
+                self.import();
+            }
+        });
+        let text = tr(
+            l,
+            "Aim at a circle and hit it on the beat with a mouse button or any key. The app finds the beat by itself, or you tap your own. It plays with music files from this PC: the rules of SoundCloud do not allow games with its tracks.",
+            "Наводишься на кружочек и бьёшь в ритм кнопкой мыши или любой клавишей. Ритм приложение найдёт само, или настучи свой. Игра работает с файлами с этого ПК: правила SoundCloud не разрешают игры с их треками.",
+        );
+        label(ui, text, 14., p.soft);
+        let rows: Vec<Track> = self
+            .state
+            .tracks
+            .iter()
+            .rev()
+            .filter(|t| matches!(t.source, Source::Local(_)))
+            .cloned()
+            .collect();
+        if rows.is_empty() {
+            let text = tr(
+                l,
+                "No music files yet.",
+                "Пока нет ни одного файла с музыкой.",
+            );
+            let more = tr(
+                l,
+                "Add some, or drop them on the window.",
+                "Добавь их или просто перетащи в окно.",
+            );
+            pages::empty(ui, p, text, more);
+            return;
+        }
+        let picked = self.rhythm.pick.clone();
+        if let Some(t) = rows.iter().find(|t| Some(&t.id) == picked.as_ref()) {
+            self.round_card(ui, p, t);
+        }
+        let name = tr(l, "Your tracks", "Твои треки");
+        pages::part(ui, p, name);
+        for (i, t) in rows.iter().enumerate() {
+            let (r, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), track_rows::ROW), Sense::hover());
+            if !ui.is_rect_visible(r) {
+                continue;
+            }
+            let on = picked.as_ref() == Some(&t.id);
+            let maps = self.rhythm.charts.iter().filter(|c| c.track == t.id);
+            let maps = maps.count();
+            let about = format!(
+                "{}  ·  {}: {maps}",
+                self.artist(t),
+                tr(l, "rhythms", "ритмов")
+            );
+            let resp = interact(ui, r, ("rhythm", i), &format!("{}. {about}", t.title));
+            let feedback = motion::alive(&resp, true, None);
+            row_face(ui.painter(), r, p, feedback.light, on);
+            if resp.has_focus() {
+                focus_ring(ui.painter(), r.shrink(2.), p);
+            }
+            let art = Rect::from_min_size(r.min + vec2(8., 6.), Vec2::splat(42.));
+            zone(ui, art, ("rhythm-art", i), |ui| {
+                self.track_art(ui, art.size(), p, i, t)
+            });
+            let line = Rect::from_min_max(
+                pos2(art.right() + 14., r.top() + 6.),
+                pos2(r.right() - 14., r.top() + 29.),
+            );
+            let left = Align2::LEFT_CENTER;
+            fit(ui.painter(), line, &t.title, 15.5, 600, p.text, left);
+            let below = line.translate(vec2(0., 20.));
+            fit(ui.painter(), below, &about, 13., 500, p.soft, left);
+            if feedback.clicked {
+                self.rhythm.pick = Some(t.id.clone());
+                self.rhythm.chart = None;
+                self.rhythm.trouble.clear();
+                self.listen_to(t);
+            }
+        }
+    }
+    /// The track that was picked: its rhythms, the levels, and what can be made.
+    fn round_card(&mut self, ui: &mut egui::Ui, p: Palette, t: &Track) {
+        let l = self.state.lang;
+        let all: Vec<Chart> = self
+            .rhythm
+            .charts
+            .iter()
+            .filter(|c| c.track == t.id)
+            .cloned()
+            .collect();
+        let level = self.state.game.level;
+        let chosen = all.iter().find(|c| Some(c.id) == self.rhythm.chart);
+        let chosen = chosen.or(all.last()).cloned();
+        let busy = self.rhythm.busy.as_deref() == Some(&t.id);
+        let mut start = None;
+        panel(ui, p, |ui| {
+            label(ui, format!("{} · {}", t.title, self.artist(t)), 20., p.text);
+            if busy {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let text = tr(l, "Listening for the beat…", "Слушаю, где тут удары…");
+                    label(ui, text, 14., p.soft);
+                });
+            }
+            if !self.rhythm.trouble.is_empty() {
+                label(ui, self.rhythm.trouble.as_str(), 14., p.accent);
+            }
+            if let Some(c) = &chosen {
+                ui.horizontal_wrapped(|ui| {
+                    for (i, x) in all.iter().enumerate() {
+                        let name = match x.maker {
+                            Maker::Auto => tr(l, "Auto (beta)", "Авто (бета)").into(),
+                            Maker::Tempo => {
+                                format!("{} {}", tr(l, "By my tempo", "По моему темпу"), i + 1)
+                            }
+                            Maker::Own => {
+                                format!("{} {}", tr(l, "My rhythm", "Мой ритм"), i + 1)
+                            }
+                        };
+                        if button(ui, name, p, x.id == c.id).clicked() {
+                            self.rhythm.chart = Some(x.id);
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (v, n) in [
+                        (Level::Easy, tr(l, "Easy", "Легко")),
+                        (Level::Normal, tr(l, "Normal", "Нормально")),
+                        (Level::Hard, tr(l, "Hard", "Сложно")),
+                        (Level::Insane, tr(l, "Insane", "Жесть")),
+                    ] {
+                        let stars = rhythm::stars(&rhythm::lay(&c.hits, v, c.id), v);
+                        if button(ui, format!("{n}  ★ {stars}"), p, v == level).clicked() {
+                            self.state.game.level = v;
+                            self.save();
+                        }
+                    }
+                });
+                let best = c.best[level as usize];
+                let mut about = format!("{}: {}", tr(l, "Hits", "Ударов"), c.hits.len());
+                if c.bpm > 0. {
+                    about += &format!("  ·  {:.0} BPM", c.bpm);
+                }
+                if best > 0 {
+                    about += &format!("  ·  {}: {best}", tr(l, "Best", "Рекорд"));
+                }
+                label(ui, about, 14., p.soft);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if let Some(c) = &chosen {
+                    if button(ui, tr(l, "Play", "Играть"), p, true).clicked() {
+                        start = Some((Mode::Play, c.id));
+                    }
+                }
+                if !busy {
+                    let name = tr(l, "Tap the tempo", "Настучать темп");
+                    if button(ui, name, p, false)
+                        .on_hover_text(tr(
+                            l,
+                            "Tap 8 beats, the app places the rest",
+                            "Стукни 8 раз в такт, остальное приложение расставит само",
+                        ))
+                        .clicked()
+                    {
+                        start = Some((Mode::Tempo, 0));
+                    }
+                    let name = tr(l, "Record my rhythm", "Записать свой ритм");
+                    if button(ui, name, p, false)
+                        .on_hover_text(tr(
+                            l,
+                            "Tap through the track with any keys, several at once if you like",
+                            "Стучи весь трек любыми клавишами, можно несколькими сразу",
+                        ))
+                        .clicked()
+                    {
+                        start = Some((Mode::Record, 0));
+                    }
+                }
+                if let Some(c) = chosen.as_ref().filter(|c| c.maker != Maker::Auto) {
+                    let sure = self.rhythm.drop == Some(c.id);
+                    let name = if sure {
+                        tr(l, "Really delete?", "Точно удалить?")
+                    } else {
+                        tr(l, "Delete", "Удалить")
+                    };
+                    if button(ui, name, p, false).clicked() {
+                        if sure {
+                            self.rhythm.charts.retain(|x| x.id != c.id);
+                            self.rhythm.chart = None;
+                            self.save_charts();
+                        }
+                        self.rhythm.drop = (!sure).then_some(c.id);
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let name = tr(l, "Hit sounds", "Звуки ударов");
+                if switch(ui, "game-sounds", name, self.state.game.sounds, p) {
+                    self.state.game.sounds = !self.state.game.sounds;
+                    self.save();
+                }
+                let lag = self.state.game.lag;
+                label(ui, tr(l, "Sound delay", "Задержка звука"), 14., p.soft);
+                for (n, by) in [("−", -5), ("+", 5)] {
+                    if by > 0 {
+                        label(ui, format!("{lag} ms"), 14., p.text);
+                    }
+                    if button(ui, n, p, false).clicked() {
+                        self.state.game.lag = (lag + by).clamp(-150, 300);
+                        self.save();
+                    }
+                }
+            });
+        });
+        if let Some((mode, chart)) = start {
+            self.start_game(ui.ctx(), t, mode, chart);
+        }
+    }
+    fn start_game(&mut self, ctx: &egui::Context, t: &Track, mode: Mode, chart: u64) {
+        if self.in_room() {
+            self.say(
+                "Leave the session first: the others would hear the game stop and start.",
+                "Сначала выйди из общего сеанса: игра останавливает и запускает музыку.",
+            );
+            return;
+        }
+        let level = self.state.game.level;
+        let hits = self.rhythm.charts.iter().find(|c| c.id == chart);
+        let hits = hits.map(|c| c.hits.clone()).unwrap_or_default();
+        self.engine.alone();
+        self.engine.show(t.clone());
+        let (now, full) = ctx.input(|i| (i.time, i.viewport().fullscreen == Some(true)));
+        if !full {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        }
+        self.game = Some(Box::new(Game {
+            mode,
+            stage: Stage::Run,
+            chart,
+            level,
+            round: Round::new(rhythm::lay(&hits, level, chart), level),
+            lyrics: self
+                .words_of(t)
+                .map(|w| timed_lines(&w))
+                .unwrap_or_default(),
+            track: t.clone(),
+            ms: -LEAD,
+            last: now,
+            started: false,
+            woke: now,
+            fingers: Fingers::start(self.window),
+            keys: vec![],
+            taps: vec![],
+            bursts: vec![],
+            combo_at: 0.,
+            frames: Default::default(),
+            rate: (0., String::new()),
+            record: false,
+            was_full: full,
+        }));
+    }
+    fn leave_game(&mut self, ctx: &egui::Context) {
+        let Some(g) = self.game.take() else { return };
+        self.engine.pause();
+        if !g.was_full {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+        // The deck goes on with the listener's own list.
+        self.send_plan();
+    }
+    /// The recording is over: make a chart of it.
+    fn keep_recording(&mut self, g: &Game) {
+        let ear = self.rhythm.ears.iter().find(|(id, _)| *id == g.track.id);
+        let ear = ear.map(|(_, e)| e.clone());
+        let l = self.state.lang;
+        let (maker, bpm, hits) = if g.mode == Mode::Tempo {
+            let taps: Vec<u32> = g.taps.iter().map(|t| t.0).collect();
+            let Some((bpm, hits)) = ear.and_then(|e| e.follow(&taps)) else {
+                self.rhythm.trouble = tr(
+                    l,
+                    "The tempo could not be made out. Tap evenly, once a beat.",
+                    "Темп не разобрать. Стучи ровно, один раз на удар.",
+                )
+                .into();
+                return;
+            };
+            (Maker::Tempo, bpm, hits)
+        } else {
+            let mut hits: Vec<Hit> = rhythm::recorded(&g.taps);
+            if let Some(e) = &ear {
+                for h in &mut hits {
+                    h.ms = e.settle(h.ms);
+                }
+                hits.dedup_by_key(|h| h.ms);
+                hits.sort_by_key(|h| h.ms);
+            }
+            (Maker::Own, 0., hits)
+        };
+        if hits.len() < 4 {
+            self.rhythm.trouble = tr(
+                l,
+                "Too few taps for a rhythm.",
+                "Слишком мало ударов для ритма.",
+            )
+            .into();
+            return;
+        }
+        let id = unix_ms();
+        self.rhythm.trouble.clear();
+        self.rhythm.charts.push(Chart {
+            id,
+            track: g.track.id.clone(),
+            title: g.track.title.clone(),
+            artist: g.track.artist.clone(),
+            maker,
+            bpm,
+            hits,
+            ..Chart::default()
+        });
+        self.rhythm.chart = Some(id);
+        self.save_charts();
+    }
+    /// The whole window while a round runs.
+    pub(super) fn game_screen(&mut self, ctx: &egui::Context) -> bool {
+        let Some(mut g) = self.game.take() else {
+            return false;
+        };
+        let (now, focused) = ctx.input(|i| (i.time, i.focused));
+        let own = self.palette(now);
+        let p = self.adapted(now).unwrap_or(own);
+        let lag = self.state.game.lag as f64;
+        g.sync(now, &self.deck, lag);
+        if g.stage == Stage::Run && !g.started && g.ms + lag >= 0. {
+            g.started = true;
+            g.woke = now;
+            self.engine.play();
+        }
+        let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let mut leave = false;
+        let mut finish = false;
+        if escape || !focused && g.stage == Stage::Run {
+            match g.stage {
+                Stage::Run if g.mode != Mode::Play && escape => finish = true,
+                Stage::Run => {
+                    g.stage = Stage::Pause;
+                    self.engine.pause();
+                }
+                Stage::Pause | Stage::Over => leave = escape,
+            }
+        }
+        // The track is at its end.
+        if g.stage == Stage::Run && g.started && now - g.woke > 1.2 && !self.deck.playing {
+            match g.mode {
+                Mode::Play => g.stage = Stage::Over,
+                _ => finish = true,
+            }
+        }
+        let mut knocks: Vec<Option<u8>> = vec![];
+        egui::CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let view = ui.max_rect();
+                let field = Field::of(view);
+                let taps = g.fingers.take(ctx);
+                #[cfg(feature = "puppet")]
+                let taps = robot(&g, field, taps);
+                if g.stage == Stage::Run {
+                    self.play_taps(&mut g, field, now, &taps, &mut knocks);
+                }
+                let paint = ui.painter().clone();
+                wallpaper(&paint, view, p);
+                // Darker than the desk: only the circles should call.
+                paint.rect_filled(view, 0, alpha(p.bg, 120));
+                if lens::ready() {
+                    paint.add(lens::scene(view));
+                }
+                self.words_behind(&paint, view, &g, p);
+                match g.mode {
+                    Mode::Play => draw_round(ctx, &paint, field, &g, now, p),
+                    _ => self.draw_recording(&paint, view, &g, now, p),
+                }
+                self.draw_counters(&paint, view, &g, now, p);
+                match g.stage {
+                    Stage::Run => {}
+                    Stage::Pause => leave |= self.pause_card(ui, view, &mut g, now, p),
+                    Stage::Over => leave |= self.result_card(ui, view, &mut g, now, p),
+                }
+            });
+        if self.state.game.sounds {
+            for k in knocks.into_iter().flatten() {
+                self.engine.knock(k);
+            }
+        }
+        if g.mode == Mode::Tempo && g.taps.len() >= TAPS && g.stage == Stage::Run {
+            finish = true;
+        }
+        if g.mode == Mode::Play && g.stage == Stage::Run && g.round.over() && g.started {
+            let end = g.round.circles.last().map_or(0., |c| c.ms as f64);
+            if g.ms > end + 1600. {
+                g.stage = Stage::Over;
+                self.engine.pause();
+            }
+        }
+        if g.stage == Stage::Over && !g.record && g.mode == Mode::Play {
+            g.record = true;
+            let level = g.level as usize;
+            if let Some(c) = self.rhythm.charts.iter_mut().find(|c| c.id == g.chart) {
+                c.played += 1;
+                c.best[level] = c.best[level].max(g.round.score);
+            }
+            self.save_charts();
+        }
+        if finish {
+            self.keep_recording(&g);
+            leave = true;
+        }
+        if g.stage == Stage::Run {
+            ctx.request_repaint();
+        }
+        self.game = Some(g);
+        if leave {
+            self.leave_game(ctx);
+        }
+        true
+    }
+    fn play_taps(
+        &mut self,
+        g: &mut Game,
+        field: Field,
+        now: f64,
+        taps: &[Tap],
+        knocks: &mut Vec<Option<u8>>,
+    ) {
+        for t in taps {
+            let ms = g.ms - t.ago as f64;
+            g.count(t.key, now);
+            if g.mode != Mode::Play {
+                if g.started && ms >= 0. {
+                    g.taps.push((ms as u32, t.key));
+                    g.combo_at = now;
+                    knocks.push(Some(1));
+                }
+                continue;
+            }
+            let (x, y) = field.back(t.at);
+            match g.round.press(ms as i64, t.key, x, y) {
+                Some((i, Some(grade))) => {
+                    g.combo_at = now;
+                    knocks.push(Some(grade as u8));
+                    let at = field.at(&g.round.circles[i]);
+                    g.bursts.push(Burst {
+                        at,
+                        born: now,
+                        grade,
+                    });
+                }
+                Some((_, None)) => knocks.push(Some(2)),
+                None => {}
+            }
+        }
+        if g.mode == Mode::Play {
+            let before = g.round.combo;
+            let missed = g.round.pass(g.ms as i64);
+            if !missed.is_empty() && before >= 10 {
+                knocks.push(Some(3));
+            }
+            for i in missed {
+                let at = field.at(&g.round.circles[i]);
+                g.bursts.push(Burst {
+                    at,
+                    born: now,
+                    grade: Grade::Miss,
+                });
+            }
+        }
+        g.bursts.retain(|b| now - b.born < 0.6);
+    }
+    /// The words of the song, large and faint, behind everything.
+    fn words_behind(&self, paint: &Painter, view: Rect, g: &Game, p: Palette) {
+        let now = g.ms.max(0.) as u32;
+        let Some((at, line)) = g.lyrics.iter().rev().find(|(ms, _)| *ms <= now) else {
+            return;
+        };
+        let age = (now - at) as f32 / 1000.;
+        let seen = (age / 0.25).min(1.) * (1. - ((age - 7.) / 1.5).clamp(0., 1.));
+        let r = Rect::from_center_size(view.center(), vec2(view.width() * 0.9, 90.));
+        let c = alpha(p.text, (70. * seen) as u8);
+        fit(paint, r, line, 46., 700, c, Align2::CENTER_CENTER);
+    }
+    fn draw_counters(&self, paint: &Painter, view: Rect, g: &Game, now: f64, p: Palette) {
+        let l = self.state.lang;
+        // How far the track is.
+        let whole = self.deck.length.map_or(1., |n| n.as_secs_f64() * 1000.);
+        let part = (g.ms / whole).clamp(0., 1.) as f32;
+        let bar = Rect::from_min_size(view.min, vec2(view.width() * part, 3.));
+        paint.rect_filled(bar, 0, p.accent);
+        let (left, right) = (Align2::LEFT_CENTER, Align2::RIGHT_CENTER);
+        let name = Rect::from_min_size(view.min + vec2(26., 16.), vec2(view.width() * 0.45, 24.));
+        fit(paint, name, &g.track.title, 16., 600, p.text, left);
+        let below = name.translate(vec2(0., 22.));
+        fit(paint, below, self.artist(&g.track), 13., 500, p.soft, left);
+        if g.mode == Mode::Play {
+            let top = Rect::from_min_max(
+                pos2(view.right() - 330., view.top() + 14.),
+                pos2(view.right() - 26., view.top() + 46.),
+            );
+            let score = format!("{:07}", g.round.score);
+            fit(paint, top, &score, 28., 700, p.text, right);
+            let acc = format!("{:.2} %", g.round.accuracy() * 100.);
+            let below = top.translate(vec2(0., 28.));
+            fit(paint, below, &acc, 16., 600, p.soft, right);
+            if g.round.combo > 1 {
+                let jump = 1. + 0.22 * (1. - ((now - g.combo_at) / 0.16).clamp(0., 1.)) as f32;
+                let r = Rect::from_min_size(
+                    pos2(view.left() + 26., view.bottom() - 76.),
+                    vec2(260., 56.),
+                );
+                let text = format!("{}×", g.round.combo);
+                fit(paint, r, &text, 38. * jump, 700, p.text, left);
+            }
+        }
+        let r = Rect::from_min_max(
+            pos2(view.right() - 300., view.bottom() - 26.),
+            pos2(view.right() - 26., view.bottom() - 8.),
+        );
+        fit(paint, r, &g.rate.1, 12.5, 600, p.soft, right);
+        // Every key that was used, and how often.
+        let mut x = view.right() - 26.;
+        for k in g.keys.iter().rev().take(10) {
+            let lit = (1. - (now - k.last) / 0.16).clamp(0., 1.) as f32;
+            let r = Rect::from_min_size(
+                pos2(x - 58., view.bottom() - 84. + 3. * lit),
+                vec2(58., 50.),
+            );
+            paint.rect_filled(r, 13, mix(alpha(p.card, 235), p.accent, lit * 0.8));
+            let ink = mix(p.text, p.on, lit);
+            let middle = Align2::CENTER_CENTER;
+            let (a, b) = (
+                r.with_max_y(r.center().y + 1.),
+                r.with_min_y(r.center().y - 1.),
+            );
+            fit(paint, a, &key_name(l, k.key), 12.5, 600, ink, middle);
+            fit(paint, b, &k.count.to_string(), 15., 700, ink, middle);
+            x -= 64.;
+        }
+        if g.ms < 0. && g.stage == Stage::Run && g.mode == Mode::Play {
+            let text = tr(
+                l,
+                "Aim with the mouse, hit with a button or any key. Esc: pause",
+                "Наводись мышкой, бей кнопкой мыши или любой клавишей. Esc: пауза",
+            );
+            let r = Rect::from_center_size(
+                pos2(view.center().x, view.bottom() - 50.),
+                vec2(view.width() * 0.6, 26.),
+            );
+            fit(paint, r, text, 15., 500, p.soft, Align2::CENTER_CENTER);
+        }
+    }
+    fn draw_recording(&self, paint: &Painter, view: Rect, g: &Game, now: f64, p: Palette) {
+        let l = self.state.lang;
+        let c = view.center();
+        let hit = (1. - (now - g.combo_at) / 0.28).clamp(0., 1.) as f32;
+        paint.circle_filled(c, 86. + 10. * hit, alpha(p.hot, (40. + 120. * hit) as u8));
+        paint.circle_stroke(c, 86. + 10. * hit, Stroke::new(4. + 2. * hit, p.accent));
+        if hit > 0. {
+            let r = 96. + 70. * (1. - hit);
+            paint.circle_stroke(
+                c,
+                r,
+                Stroke::new(3. * hit, alpha(p.accent, (200. * hit) as u8)),
+            );
+        }
+        let middle = Align2::CENTER_CENTER;
+        let r = Rect::from_center_size(c, vec2(160., 60.));
+        let tempo = g.mode == Mode::Tempo;
+        let count = if g.ms < 0. {
+            format!("{}", (-g.ms / 1000.).ceil() as i32)
+        } else if tempo {
+            format!("{}/{TAPS}", g.taps.len().min(TAPS))
+        } else {
+            g.taps.len().to_string()
+        };
+        fit(paint, r, &count, 44., 700, p.text, middle);
+        let (what, how) = if tempo {
+            (
+                tr(l, "Tap on every beat", "Стучи на каждый удар"),
+                tr(
+                    l,
+                    "8 even taps with any key. Wait for the beat if the track starts quietly. Esc: stop",
+                    "8 ровных ударов любой клавишей. Если трек начинается тихо, дождись бита. Esc: закончить",
+                ),
+            )
+        } else {
+            (
+                tr(l, "Tap the rhythm you hear", "Стучи ритм, который слышишь"),
+                tr(
+                    l,
+                    "Any keys, several at once make one circle for several keys. Esc: finish and keep it",
+                    "Любые клавиши. Несколько сразу станут одним кружочком на несколько кнопок. Esc: закончить и сохранить",
+                ),
+            )
+        };
+        let r = Rect::from_center_size(c + vec2(0., 150.), vec2(view.width() * 0.8, 34.));
+        fit(paint, r, what, 24., 700, p.text, middle);
+        let r = r.translate(vec2(0., 34.));
+        fit(paint, r, how, 15., 500, p.soft, middle);
+    }
+    fn pause_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: Rect,
+        g: &mut Game,
+        now: f64,
+        p: Palette,
+    ) -> bool {
+        let l = self.state.lang;
+        let mut leave = false;
+        let r = Rect::from_center_size(view.center(), vec2(430., 120.));
+        surface(ui.painter(), r, p, Surface::Slab);
+        zone(ui, r.shrink2(vec2(24., 18.)), "game-pause", |ui| {
+            label(ui, tr(l, "Pause", "Пауза"), 24., p.text);
+            ui.horizontal(|ui| {
+                if button(ui, tr(l, "Go on", "Продолжить"), p, true).clicked() {
+                    g.stage = Stage::Run;
+                    g.last = now;
+                    // Presses on this card are not part of the round.
+                    g.fingers.take(ui.ctx());
+                    if g.started {
+                        g.woke = now;
+                        self.engine.play();
+                    }
+                }
+                if button(ui, tr(l, "Again", "Заново"), p, false).clicked() {
+                    self.again(g, now, ui.ctx());
+                }
+                leave = button(ui, tr(l, "Leave", "Выйти"), p, false).clicked();
+            });
+        });
+        leave
+    }
+    fn again(&mut self, g: &mut Game, now: f64, ctx: &egui::Context) {
+        self.engine.show(g.track.clone());
+        g.round = Round::new(std::mem::take(&mut g.round.circles), g.level);
+        g.stage = Stage::Run;
+        (g.ms, g.last, g.started, g.record) = (-LEAD, now, false, false);
+        g.keys.clear();
+        g.taps.clear();
+        g.bursts.clear();
+        g.fingers.take(ctx);
+    }
+    fn result_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: Rect,
+        g: &mut Game,
+        now: f64,
+        p: Palette,
+    ) -> bool {
+        let l = self.state.lang;
+        let mut leave = false;
+        let r = Rect::from_center_size(view.center(), vec2(640., 262.));
+        surface(ui.painter(), r, p, Surface::Slab);
+        let mark = Rect::from_min_size(r.min + vec2(24., 30.), vec2(150., 130.));
+        let rank = g.round.rank();
+        let middle = Align2::CENTER_CENTER;
+        fit(ui.painter(), mark, rank, 104., 700, p.accent, middle);
+        let rest = Rect::from_min_max(
+            pos2(mark.right() + 16., r.top() + 22.),
+            r.max - vec2(24., 18.),
+        );
+        zone(ui, rest, "game-over", |ui| {
+            label(ui, format!("{:07}", g.round.score), 30., p.text);
+            let best = self.rhythm.charts.iter().find(|c| c.id == g.chart);
+            if best.is_some_and(|c| c.best[g.level as usize] == g.round.score && g.round.score > 0)
+            {
+                label(
+                    ui,
+                    tr(l, "Your best here", "Твой рекорд здесь"),
+                    14.,
+                    p.accent,
+                );
+            }
+            let line = format!(
+                "{:.2} %  ·  {}: {}×",
+                g.round.accuracy() * 100.,
+                tr(l, "longest", "серия"),
+                g.round.longest
+            );
+            label(ui, line, 16., p.text);
+            let [a, b, c, d] = g.round.counts;
+            let line = format!(
+                "{}: {a}  ·  {}: {b}  ·  {}: {c}  ·  {}: {d}",
+                tr(l, "great", "точно"),
+                tr(l, "good", "хорошо"),
+                tr(l, "late", "неточно"),
+                tr(l, "missed", "пропущено"),
+            );
+            label(ui, line, 14., p.soft);
+            if let Some(slip) = g.round.slip().filter(|s| s.abs() >= 12) {
+                ui.horizontal_wrapped(|ui| {
+                    let how = if slip > 0 {
+                        tr(l, "late", "позже")
+                    } else {
+                        tr(l, "early", "раньше")
+                    };
+                    let text = format!(
+                        "{} {} ms {how}",
+                        tr(l, "You usually hit", "Обычно ты бьёшь на"),
+                        slip.abs()
+                    );
+                    label(ui, text, 14., p.soft);
+                    if button(ui, tr(l, "Adjust", "Подстроить"), p, false).clicked() {
+                        self.state.game.lag = (self.state.game.lag + slip).clamp(-150, 300);
+                        g.round.offs.clear();
+                        self.save();
+                    }
+                });
+            }
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                if button(ui, tr(l, "Again", "Заново"), p, true).clicked() {
+                    self.again(g, now, ui.ctx());
+                }
+                leave = button(ui, tr(l, "Leave", "Выйти"), p, false).clicked();
+            });
+        });
+        leave
+    }
+}
+/// For pictures and measurements: a hand that is a little off, now and then not there at all.
+#[cfg(feature = "puppet")]
+fn robot(g: &Game, field: Field, mut taps: Vec<Tap>) -> Vec<Tap> {
+    if g.mode != Mode::Play || g.stage != Stage::Run {
+        return taps;
+    }
+    for (i, c) in g.round.circles.iter().enumerate() {
+        let due = c.ms as f64 + (i * 37 % 60) as f64 - 20.;
+        if g.round.done[i].is_none() && i % 19 != 18 && g.ms >= due && g.ms < due + 90. {
+            for k in 0..c.keys as u16 {
+                taps.push(Tap {
+                    key: [90, 88, 1, 2, 67, 72, 74, 75]
+                        [(i + k as usize) % 4 + (k as usize / 4) * 4],
+                    ago: 0.,
+                    at: field.at(c),
+                });
+            }
+        }
+    }
+    taps
+}
+fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now: f64, p: Palette) {
+    let approach = g.level.approach() as f64;
+    let radius = g.level.radius() * field.k;
+    let seen: Vec<(usize, &Circle)> = g
+        .round
+        .circles
+        .iter()
+        .enumerate()
+        .skip_while(|(i, _)| g.round.done[*i].is_some())
+        .take_while(|(_, c)| c.ms as f64 <= g.ms + approach)
+        .collect();
+    let light = |c: &Circle| {
+        let age = (g.ms - (c.ms as f64 - approach)) / (approach * 0.35);
+        age.clamp(0., 1.) as f32
+    };
+    // The way of the hand: a line that draws itself to the next circle.
+    for w in seen.windows(2) {
+        let ((_, a), (_, b)) = (w[0], w[1]);
+        if b.number == 1 {
+            continue;
+        }
+        let (from, to) = (field.at(a), field.at(b));
+        let way = to - from;
+        let far = way.length();
+        if far < radius * 2.2 {
+            continue;
+        }
+        let dir = way / far;
+        let (s, e) = (from + dir * radius * 1.12, to - dir * radius * 1.12);
+        let k = light(b);
+        let e = s + (e - s) * k;
+        paint.line_segment([s, e], Stroke::new(3_f32, alpha(p.soft, (170. * k) as u8)));
+    }
+    // The next one lies on top.
+    for (i, c) in seen.iter().rev() {
+        if g.round.done[*i].is_some() {
+            continue;
+        }
+        let (at, k) = (field.at(c), light(c));
+        let left = ((c.ms as f64 - g.ms) / approach).clamp(0., 1.) as f32;
+        let body = Rect::from_center_size(at, Vec2::splat(radius * 2.));
+        if lens::ready() {
+            let glass = Glass {
+                radius,
+                tint: p.accent,
+                tint_to: p.hot,
+                tilt: 90.,
+                dye: 0.62,
+                bezel: radius * 0.42,
+                bend: radius * 0.5,
+                shine: 1.3,
+                shadow: [0.35, 12., 4.],
+                hand: 0.,
+                opacity: k,
+                ..piece(body, p, Surface::Card)
+            };
+            paint.add(lens::glass(ctx, glass));
+        } else {
+            paint.circle_filled(at, radius, alpha(p.hot, (190. * k) as u8));
+            let edge = Stroke::new(3_f32, alpha(p.text, (235. * k) as u8));
+            paint.circle_stroke(at, radius - 1.5, edge);
+        }
+        let ink = alpha(p.on, (255. * k) as u8);
+        let r = Rect::from_center_size(at, vec2(radius * 1.8, radius * 1.1));
+        let number = c.number.to_string();
+        let middle = Align2::CENTER_CENTER;
+        fit(paint, r, &number, radius * 0.85, 700, ink, middle);
+        if c.keys > 1 {
+            let r = r.translate(vec2(0., radius * 0.58));
+            let text = format!("×{}", c.keys);
+            fit(paint, r, &text, radius * 0.36, 700, ink, middle);
+        }
+        let ring = radius * (1. + 2.4 * left);
+        let color = alpha(p.accent, (220. * k) as u8);
+        paint.circle_stroke(at, ring, Stroke::new((1.6 * field.k).max(2.5), color));
+    }
+    for b in &g.bursts {
+        let t = ((now - b.born) / 0.42) as f32;
+        if t >= 1. {
+            continue;
+        }
+        let (c, fade) = (grade_color(b.grade, p), (1. - t).powi(2));
+        if b.grade == Grade::Miss {
+            let s = radius * 0.34;
+            let pen = Stroke::new(5. * (1. - t * 0.5), alpha(c, (230. * fade) as u8));
+            let d = vec2(0., 14. * t);
+            for v in [vec2(s, s), vec2(s, -s)] {
+                paint.add(Shape::line_segment([b.at - v + d, b.at + v + d], pen));
+            }
+            continue;
+        }
+        let out = 1. - (1. - t).powi(3);
+        let pen = Stroke::new(6. * (1. - t), alpha(c, (240. * fade) as u8));
+        paint.circle_stroke(b.at, radius * (1. + 0.55 * out), pen);
+        paint.circle_filled(
+            b.at,
+            radius * (1. - out * 0.4),
+            alpha(c, (90. * fade) as u8),
+        );
+        // A few sparks, more for a good hit.
+        let sparks = if b.grade == Grade::Great { 8 } else { 5 };
+        for i in 0..sparks {
+            let a = i as f32 / sparks as f32 * std::f32::consts::TAU + b.at.x;
+            let v = vec2(a.cos(), a.sin());
+            let at = b.at + v * radius * (0.9 + 0.95 * out);
+            paint.circle_filled(at, 3.4 * (1. - t), alpha(c, (255. * fade) as u8));
+        }
+    }
+}

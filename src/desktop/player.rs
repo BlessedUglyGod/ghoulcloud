@@ -87,6 +87,8 @@ enum Cmd {
     Prepare(Track, Duration),
     /// Millionths faster or slower, streams only.
     Nudge(i32),
+    /// The sound of a hit in the rhythm game.
+    Knock(u8),
     Play,
     Pause,
     Seek(Duration),
@@ -287,6 +289,17 @@ impl Engine {
             self.send(Cmd::Ahead(tracks, behind, repeat, true))
         }
     }
+    /// On the deck from its start, on pause.
+    pub(super) fn show(&self, t: Track) {
+        self.send(Cmd::LoadAt(t, Duration::ZERO, false))
+    }
+    /// Nothing follows the track on the deck, until the next plan comes.
+    pub(super) fn alone(&self) {
+        self.send(Cmd::Ahead(vec![], vec![], false, false))
+    }
+    pub(super) fn knock(&self, grade: u8) {
+        self.send(Cmd::Knock(grade))
+    }
     pub(super) fn stop(&self) {
         self.send(Cmd::Stop)
     }
@@ -440,6 +453,15 @@ impl Worker {
                 self.bad = false;
                 self.fetch(t, at);
                 self.hold = true;
+            }
+            Cmd::Knock(grade) => {
+                const RATE: u32 = 44_100;
+                if let Some((_, out)) = &self.out {
+                    let v = gain(self.volume);
+                    let sound = ghoulcloud::rhythm::knock(RATE, grade);
+                    let sound: Vec<f32> = sound.into_iter().map(|x| x * v).collect();
+                    let _ = out.play_raw(rodio::buffer::SamplesBuffer::new(1, RATE, sound));
+                }
             }
             Cmd::Nudge(n) => {
                 if let Some(p) = &self.pulse {

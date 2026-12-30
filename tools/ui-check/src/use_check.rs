@@ -300,7 +300,7 @@ fn favorites(d: &mut Desk) {
 }
 fn menu(d: &mut Desk) {
     let l = d.app.state.lang;
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     d.wheel(160.);
     d.tap(d.text_bounds(tr(l, "Edit menu", "Изменить меню")).center());
@@ -405,7 +405,7 @@ fn account(d: &mut Desk) {
         d.settle();
     };
     // Without a server and a key the app says so and offers no button that cannot work.
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     assert!(d
         .texts(tr(l, "Sign in with SoundCloud", "Войти в SoundCloud"))
@@ -488,7 +488,7 @@ fn account(d: &mut Desk) {
             true,
         ))
         .unwrap();
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     button(d, "Try again", "Повторить");
     assert_eq!(last(d), "refresh");
@@ -516,7 +516,7 @@ fn account(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.views["likes-all"].rows.len(), 2);
     // Signing out and switching ask first.
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     button(d, "Sign out", "Выйти");
     assert_ne!(last(d), "sign out");
@@ -532,7 +532,7 @@ fn colors(d: &mut Desk) {
         d.tap(row_of(d, tr(l, en, ru)).center());
         d.settle();
     };
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     let delay = |d: &Desk| d.wake();
     press(d, "My own", "Свой цвет");
@@ -560,6 +560,93 @@ fn colors(d: &mut Desk) {
     press(d, "Black", "Чёрное");
     assert!(d.app.state.black() && d.app.state.theme == Theme::Blue);
 }
+/// A whole round with a pointer that never misses, a pause, a recording and a tempo by hand.
+fn rhythm_game(d: &mut Desk) {
+    use ghoulcloud::rhythm::{Level, Maker, HIGH, WIDE};
+    let l = d.app.state.lang;
+    files(d);
+    d.key(Key::Num6);
+    d.settle();
+    assert_eq!(d.app.page, Page::Rhythm);
+    let t = d.app.state.tracks.last().unwrap().clone();
+    d.tap(d.named_like(&t.title).center());
+    d.settle();
+    assert_eq!(d.app.rhythm.charts.len(), 1);
+    press(d, "Play", "Играть");
+    assert!(d.app.game.is_some() && last(d).starts_with("show"));
+    let view = vec2(d.size.0 as f32, d.size.1 as f32);
+    let k = (view.x * 0.84 / WIDE).min((view.y - 170.).max(120.) / HIGH);
+    let from = pos2(view.x * 0.5, view.y * 0.5 + 6.) - vec2(WIDE, HIGH) * k * 0.5;
+    let hits = d.app.rhythm.charts[0].hits.clone();
+    let circles = ghoulcloud::rhythm::lay(&hits, Level::Normal, 7);
+    assert!(circles.len() > 60);
+    let began = d.time();
+    let mut paused = false;
+    for (i, c) in circles.iter().enumerate().take(40) {
+        let due = began + (2200. + c.ms as f64) / 1000.;
+        while d.time() < due - 0.0001 {
+            let step = (due - d.time()).min(0.05);
+            d.tick(step, vec![]);
+            // The sound goes on as time does.
+            let at = (d.time() - began - 2.2).max(0.) + 0.03;
+            d.app.engine.deck.borrow_mut().at = Duration::from_secs_f64(at);
+        }
+        let at = from + vec2(c.x, c.y) * k;
+        d.tick(0., vec![Input::PointerMoved(at)]);
+        if i % 2 == 0 {
+            d.tick(0., vec![pointer(at, true)]);
+            d.tick(0., vec![pointer(at, false)]);
+        } else {
+            d.tick(0., keyevent(Key::Z, egui::Modifiers::NONE));
+        }
+        paused = i == 39;
+    }
+    assert!(paused);
+    let knocks = log(d).iter().filter(|x| *x == "knock 0").count();
+    assert!(knocks >= 38, "{knocks} of 40 right on the beat");
+    d.key(Key::Escape);
+    d.settle();
+    assert_eq!(last(d), "pause");
+    press(d, "Go on", "Продолжить");
+    assert_eq!(last(d), "play");
+    d.app.engine.deck.borrow_mut().playing = false;
+    d.tick(0.02, vec![]);
+    assert!(
+        d.app.game.is_some(),
+        "the sound needs a moment to come back"
+    );
+    d.app.engine.deck.borrow_mut().playing = true;
+    d.key(Key::Escape);
+    d.settle();
+    press(d, "Leave", "Выйти");
+    assert!(d.app.game.is_none() && d.app.page == Page::Rhythm);
+    // Eight taps on the beat.
+    press(d, "Tap the tempo", "Настучать темп");
+    for _ in 0..30 {
+        d.tick(0.1, vec![]);
+    }
+    let run = |d: &mut Desk, at: f64, events: Vec<Input>| {
+        d.app.engine.deck.borrow_mut().at = Duration::from_secs_f64(at);
+        d.tick(0.05, events);
+    };
+    for i in 0..100 {
+        run(d, 1. + i as f64 * 0.05, vec![]);
+    }
+    for i in 0..80 {
+        let press = if i % 10 == 0 {
+            keyevent(Key::X, egui::Modifiers::NONE)
+        } else {
+            vec![]
+        };
+        run(d, 6.04 + i as f64 * 0.05, press);
+    }
+    d.settle();
+    assert!(d.app.game.is_none());
+    let made = d.app.rhythm.charts.last().unwrap();
+    assert_eq!(made.maker, Maker::Tempo, "{}", d.app.rhythm.trouble);
+    assert!((made.bpm - 120.).abs() < 1., "{}", made.bpm);
+    let _ = l;
+}
 fn cover_colors(d: &mut Desk) {
     let l = d.app.state.lang;
     files(d);
@@ -570,7 +657,7 @@ fn cover_colors(d: &mut Desk) {
     d.app
         .tints
         .insert(rows[1].id.clone(), [[40, 90, 230], [40, 200, 220]]);
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     let own = d.app.palette(d.time());
     d.tap(row_of(d, tr(l, "From the cover", "По обложке")).center());
@@ -608,7 +695,7 @@ fn cover_colors(d: &mut Desk) {
 fn own_mark(d: &mut Desk) {
     use ghoulcloud::mark::{Hand, Kind};
     let l = d.app.state.lang;
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     // The first of the two rows is for the prints, the second one for the icon.
     let row = |d: &mut Desk, icon: bool, en: &'static str, ru: &'static str| {
@@ -720,7 +807,7 @@ fn press(d: &mut Desk, en: &'static str, ru: &'static str) {
 }
 fn updates(d: &mut Desk) {
     d.app.state.discord.asked = true;
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     press(d, "Check now", "Проверить");
     assert_eq!(last(d), "check update");
@@ -832,7 +919,7 @@ fn profiles(d: &mut Desk) {
     use ghoulcloud::{catalog::Shelf, together::Op};
     d.app.state.discord.asked = true;
     sign_in(&mut d.app);
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     press(d, "My profile", "Мой профиль");
     let me = "soundcloud:users:1".to_owned();
@@ -1151,7 +1238,7 @@ fn invitations(d: &mut Desk) {
     let l = d.app.state.lang;
     d.app.server = Some(api::Server);
     sign_in(&mut d.app);
-    d.key(Key::Num6);
+    d.key(Key::Num7);
     d.settle();
     let word = tr(l, "Invitations", "Приглашения");
     assert!(d.texts(word).is_empty(), "friends do not see the page");
@@ -1281,6 +1368,7 @@ pub(super) fn run() {
             colors(&mut new());
             own_mark(&mut new());
             cover_colors(&mut new());
+            rhythm_game(&mut new());
             discord_question(&mut new());
             updates(&mut new());
             together(&mut new());

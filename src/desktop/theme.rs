@@ -85,7 +85,11 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 62] = [
+    const KNOWN: [(&str, &str); 63] = [
+        (
+            "This file is too long for a round",
+            "Этот файл слишком длинный для игры.",
+        ),
         (
             "This person has no likes or reposts to show",
             "У этого человека нет открытых лайков и репостов, мешать не с чем.",

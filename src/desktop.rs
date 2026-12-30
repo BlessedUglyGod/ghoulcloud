@@ -31,8 +31,14 @@ mod controls;
 mod desk;
 #[path = "desktop/discord.rs"]
 mod discord;
+#[path = "desktop/fingers.rs"]
+mod fingers;
+#[path = "desktop/game.rs"]
+mod game;
 #[path = "desktop/glass.rs"]
 mod glass;
+#[path = "desktop/hear.rs"]
+mod hear;
 #[path = "desktop/icons.rs"]
 mod icons;
 #[path = "desktop/invite_link.rs"]

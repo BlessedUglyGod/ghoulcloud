@@ -429,7 +429,7 @@ impl App {
                     ),
                 ),
                 (
-                    "1–7",
+                    "1–8",
                     tr(l, "Menu entries, top to bottom", "Пункты меню сверху вниз"),
                 ),
             ] {

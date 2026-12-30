@@ -59,6 +59,7 @@ impl App {
             Page::ProfileList(urn, i) => self.profile_list_page(ui, p, &urn, i),
             Page::Station(urn) => self.station_page(ui, p, &urn),
             Page::Feed => self.feed_page(ui, p),
+            Page::Rhythm => self.rhythm_page(ui, p),
             Page::Track(id) => self.track_page(ui, p, &id),
             Page::List(urn) => self.list_page(ui, p, &urn),
             Page::Settings => self.settings_page(ui, p),

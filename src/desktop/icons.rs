@@ -29,6 +29,7 @@ pub(super) enum Icon {
     Station,
     Feed,
     Repost,
+    Rhythm,
 }
 /// Icons are designed on a 24 by 24 field around the center of `r`.
 pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
@@ -50,6 +51,10 @@ pub(super) fn icon(a: &Painter, r: Rect, kind: Icon, c: C) {
         Icon::Prev => {
             solid(&[(5., -6.), (5., 6.), (-4., 0.)]);
             line(&[(-6., -6.), (-6., 6.)]);
+        }
+        Icon::Rhythm => {
+            a.circle_stroke(m, 8. * k, pen);
+            a.circle_filled(m, 3.2 * k, c);
         }
         Icon::Next => {
             solid(&[(-5., -6.), (4., 0.), (-5., 6.)]);

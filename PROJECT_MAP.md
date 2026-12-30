@@ -1,4 +1,4 @@
-# NullCloud 0.19.0 · Project map
+# NullCloud 0.20.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -24,6 +24,8 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/mark.rs`, `src/desktop/mark.rs` | A cloud, letters or a picture instead of the paw, cut into a shape for the glass. The icon of the window and its shortcut |
 | `src/desktop/resume.rs` | The restart after an update: what is handed over and how the window returns |
 | `src/desktop/station_page.rs` | Stations and SoundCloud's selections, in memory only |
+| `src/rhythm.rs` | The rhythm game without a window: finding beats, laying circles, judging presses (pure, tested) |
+| `src/desktop/game.rs`, `fingers.rs`, `hear.rs` | Its tab and its round, the exact moments of the keys, reading files and keeping charts |
 | `src/paint.rs` | The listener's own colors: one color to a whole palette, flow, contrast (pure, tested) |
 | `src/desktop/invites.rs` | The owner's invitations page |
 | `src/desktop/tape.rs` | One decoder for files: all formats, seek, length |

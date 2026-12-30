@@ -370,7 +370,8 @@ impl eframe::App for App {
                 ctx.request_repaint_after(Duration::from_secs_f64(left));
             }
         }
-        if !ctx.wants_keyboard_input() && motion::take_shortcut(ctx, egui::Key::Space) {
+        let playing = self.game.is_some();
+        if !playing && !ctx.wants_keyboard_input() && motion::take_shortcut(ctx, egui::Key::Space) {
             self.toggle_transport();
         }
         if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::O)) {

@@ -230,7 +230,7 @@ fn day(p: Palette) -> bool {
     let light = |c: C| c.r() as u32 + c.g() as u32 + c.b() as u32;
     light(p.bg) > light(p.text)
 }
-fn piece(r: Rect, p: Palette, s: Surface) -> Glass {
+pub(super) fn piece(r: Rect, p: Palette, s: Surface) -> Glass {
     let day = day(p);
     let light = if day {
         C::WHITE

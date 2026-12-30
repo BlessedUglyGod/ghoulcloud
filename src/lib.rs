@@ -5,6 +5,7 @@ pub mod mark;
 pub mod oauth;
 pub mod paint;
 pub mod presence;
+pub mod rhythm;
 pub mod service;
 pub mod together;
 pub mod update;
@@ -108,6 +109,8 @@ pub struct State {
     pub discord: presence::Prefs,
     /// The listener's own colors. The three ready glasses stay in `theme`, so older versions still read the file.
     pub paint: paint::Paint,
+    /// The rhythm game.
+    pub game: rhythm::Settings,
     /// Colors from the cover of the track that plays.
     pub adapt: paint::Adapt,
     /// The black desk instead of `theme`. None: never chosen, see `black`.
@@ -143,16 +146,18 @@ pub enum Nav {
     Favorites,
     Library,
     Together,
+    Rhythm,
     Account,
     Settings,
 }
 impl Nav {
-    pub const DEFAULT: [Nav; 7] = [
+    pub const DEFAULT: [Nav; 8] = [
         Nav::Home,
         Nav::Feed,
         Nav::Favorites,
         Nav::Library,
         Nav::Together,
+        Nav::Rhythm,
         Nav::Account,
         Nav::Settings,
     ];
@@ -184,6 +189,7 @@ impl Default for State {
             discord: presence::Prefs::default(),
             paint: paint::Paint::default(),
             adapt: paint::Adapt::default(),
+            game: rhythm::Settings::default(),
             black: None,
             updates_off: false,
             mark: mark::Mark::default(),
@@ -732,18 +738,18 @@ mod tests {
     fn menu_order_survives_restart_and_bad_files() {
         let mut s = State::default();
         assert_eq!(s.menu(), Nav::DEFAULT);
-        assert!(s.move_menu(6, 0));
+        assert!(s.move_menu(7, 0));
         assert!(!s.move_menu(0, 9));
         let saved = serde_json::to_string(&s).unwrap();
         let mut back: State = serde_json::from_str(&saved).unwrap();
         assert_eq!(back.menu()[0], Nav::Settings);
-        assert_eq!(back.menu().len(), 7);
-        assert!(back.move_menu(0, 6));
+        assert_eq!(back.menu().len(), 8);
+        assert!(back.move_menu(0, 7));
         assert!(back.nav.is_empty(), "the default order is not stored");
         let odd: State =
             serde_json::from_str(r#"{"nav":["library","podcasts","library",7]}"#).unwrap();
         assert_eq!(odd.menu()[..2], [Nav::Library, Nav::Home]);
-        assert_eq!(odd.menu().len(), 7);
+        assert_eq!(odd.menu().len(), 8);
         // An order from before the feed existed: it comes last, the order stays.
         let six = r#"{"nav":["library","home","favorites","together","account","settings"]}"#;
         let old: State = serde_json::from_str(six).unwrap();

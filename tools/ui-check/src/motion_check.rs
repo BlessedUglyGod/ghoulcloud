@@ -364,7 +364,7 @@ fn prints(d: &mut Desk) {
     d.tick(0.25, vec![pointer(point, false)]);
     let fresh = d.marks();
     near(pressed / fresh[2].0.width(), 1.25, 0.02);
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.tick(0.01, vec![]);
     assert_eq!(
         d.marks().len(),
@@ -605,8 +605,8 @@ fn routes_and_inputs(d: &mut Desk) {
         (Key::Num3, Page::Likes),
         (Key::Num4, Page::Library),
         (Key::Num5, Page::Together),
-        (Key::Num6, Page::CloudLibrary),
-        (Key::Num7, Page::Settings),
+        (Key::Num7, Page::CloudLibrary),
+        (Key::Num8, Page::Settings),
     ] {
         d.key(key);
         assert_eq!(d.app.page, page);
@@ -708,7 +708,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     d.settle();
     d.tap(d.uv(0.43, 0.60));
     assert_eq!(d.marks().len(), 3);
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     d.wheel(160.);
     let switch = d
@@ -736,7 +736,7 @@ fn reduced_and_visibility(d: &mut Desk) {
     d.raw(0.4, vec![], Some(false), false, true);
     d.tick(0.4, vec![]);
     assert!(!d.shine());
-    d.key(Key::Num7);
+    d.key(Key::Num8);
     d.settle();
     let sid = egui::Id::new("reduced-motion");
     for _ in 0..120 {

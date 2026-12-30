@@ -46,6 +46,8 @@ enum Page {
     Station(String),
     /// New tracks of the people the listener follows.
     Feed,
+    /// The rhythm game.
+    Rhythm,
     /// One track with its comments, by the id it has here.
     Track(String),
     /// A playlist of anybody on SoundCloud.
@@ -203,6 +205,9 @@ struct App {
     discord_here: Option<bool>,
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
+    rhythm: game::Rhythm,
+    /// A round that runs. It has the whole window.
+    game: Option<Box<game::Game>>,
     /// The two colors of every cover that was seen, by the id of its track.
     tints: HashMap<String, [ghoulcloud::paint::Rgb; 2]>,
     /// The colors on their way to those of the cover, and when they were there last.
@@ -258,6 +263,8 @@ impl App {
         let (sender, events) = mpsc::channel();
         Self {
             told: state.discord.clone(),
+            rhythm: game::Rhythm::default(),
+            game: None,
             tints: HashMap::new(),
             tinted: None,
             recoloring: false,

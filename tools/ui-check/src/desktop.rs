@@ -68,6 +68,10 @@ const UPDATES: bool = true;
 mod controls;
 #[path = "../../../src/desktop/desk.rs"]
 mod desk;
+#[path = "fingers.rs"]
+mod fingers;
+#[path = "../../../src/desktop/game.rs"]
+mod game;
 #[path = "../../../src/desktop/glass.rs"]
 mod glass;
 #[path = "../../../src/desktop/icons.rs"]
@@ -176,6 +180,20 @@ impl Engine {
     fn touch(&self) {}
     fn volume(&self, v: f32) {
         self.did(format!("volume {:.0}", v * 100.));
+    }
+    fn show(&self, t: Track) {
+        self.did(format!("show {}", t.title));
+        *self.deck.borrow_mut() = Deck {
+            length: t.seconds.map(Duration::from_secs),
+            track: Some(t),
+            ..Deck::default()
+        };
+    }
+    fn alone(&self) {
+        self.did("alone");
+    }
+    fn knock(&self, grade: u8) {
+        self.did(format!("knock {grade}"));
     }
     fn stop(&self) {
         self.did("stop");
@@ -328,6 +346,32 @@ impl App {
     fn follow_icon(&mut self, _: &egui::Context) {}
     fn delete_cloud_list(&mut self, urn: String) {
         self.engine.did(format!("delete {urn}"));
+    }
+    fn load_charts(&mut self) {}
+    fn save_charts(&mut self) {
+        self.engine
+            .did(format!("charts {}", self.rhythm.charts.len()));
+    }
+    /// A steady beat of two in a second instead of a file.
+    fn listen_to(&mut self, t: &Track) {
+        use ghoulcloud::rhythm::{Chart, Ear};
+        let flux = (0..6000)
+            .map(|i| if i % 50 == 1 { 9. } else { 0.1 })
+            .collect();
+        let ear = Ear { flux };
+        let (bpm, hits) = ear.chart();
+        self.rhythm.ears.push((t.id.clone(), Arc::new(ear)));
+        self.rhythm.charts.push(Chart {
+            id: 7,
+            track: t.id.clone(),
+            title: t.title.clone(),
+            bpm,
+            hits,
+            ..Chart::default()
+        });
+    }
+    fn words_of(&self, _: &Track) -> Option<String> {
+        Some("[00:01.00] first line\n[00:03.50][00:06.00] twice".into())
     }
     fn follow_name(&mut self, _: &egui::Context) {}
     fn pick_mark(&mut self, icon: bool) {
