@@ -259,6 +259,7 @@ impl Party {
 }
 struct Discord;
 impl Discord {
+    fn round(&self, _: Option<ghoulcloud::presence::Round>) {}
     fn link(&self) -> Link {
         Link::Ready
     }
@@ -364,6 +365,23 @@ impl App {
         self.engine.did(format!("delete {urn}"));
     }
     fn load_charts(&mut self) {}
+    fn keep_ghost(&mut self, g: ghoulcloud::ghost::Ghost) {
+        self.rhythm
+            .ghosts
+            .retain(|x| x.level != g.level || x.by != g.by);
+        self.rhythm.ghosts.push(g);
+    }
+    fn drop_ghosts(&mut self, _: u64) {}
+    fn send_ghost(&mut self, g: &ghoulcloud::ghost::Ghost, _: &Track) {
+        self.engine.did(format!("challenge {}", g.score));
+    }
+    fn take_ghost(&mut self, _: &std::path::Path) {}
+    fn challenge(&self, g: &ghoulcloud::ghost::Ghost, _: &Track) -> Option<String> {
+        Some(format!("round of {}", g.score))
+    }
+    fn accept(&mut self, text: &str) {
+        self.engine.did(format!("accept {text}"));
+    }
     fn list_skins(&mut self, _: &egui::Context) {}
     fn take_skins(&mut self, from: Vec<PathBuf>) {
         self.engine.did(format!("skins {}", from.len()));

@@ -388,6 +388,12 @@ impl eframe::App for App {
             for f in &rhythms {
                 self.take_rhythm(f);
             }
+            let (ghosts, music): (Vec<_>, Vec<_>) = music
+                .into_iter()
+                .partition(|f: &PathBuf| f.extension().is_some_and(|e| e == "ghost"));
+            for f in &ghosts {
+                self.take_ghost(f);
+            }
             let (skins, music): (Vec<_>, Vec<_>) = music.into_iter().partition(|f| {
                 f.extension().is_some_and(|e| e == "osk") || f.join("skin.ini").is_file()
             });

@@ -1,4 +1,4 @@
-# NullCloud 0.23.0 · Project map
+# NullCloud 0.24.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 
@@ -42,6 +42,7 @@ A native Windows music player in Rust with egui. No WebView. Start with the row 
 | `src/desktop/puppet.rs` | Only with `--features puppet`: a script moves the pointer in the real window and photographs it |
 | `src/lib.rs` | Saved state, menu order, playlists |
 | `server/core.mjs` | The sign-in server: all rules, no platform code |
+| `src/ghost.rs`, `src/desktop/ghosts.rs` | A finished round to play against (pure, tested), its files and challenges |
 | `src/skin.rs`, `src/desktop/dress.rs`, `skins.rs` | Skins of OSU: archive and skin.ini (pure, tested), choosing and drawing, the disk |
 | `src/club.rs`, `src/desktop/club_page.rs`, `stick.rs` | Shared rhythms, comments, messages and stickers: what they are, their pages, pictures on the disk |
 | `server/club.mjs` | The same on the server. Lists are kept ready (`top`, `song:`, `own:`), nothing is searched through |

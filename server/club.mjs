@@ -7,6 +7,7 @@ const HITS = 6000;
 const SAYS = 300; // under one rhythm
 const LINES = 200; // kept of one conversation
 const STICKER = 50_000; // letters of base64
+const GHOST = 100_000; // letters of a challenge
 const TOP = 100; // songs in the list of popular ones
 const DAY = 86_400_000;
 
@@ -298,7 +299,7 @@ export function club(o) {
       }
       return {
         with: await face(b.with), blocked: (await blocked(id)).includes(b.with),
-        lines: rows.map((d) => ({ id: d.id, text: d.text, sticker: d.sticker, made: d.made, mine: d.by === id })),
+        lines: rows.map((d) => ({ id: d.id, text: d.text, sticker: d.sticker, ghost: !!d.ghost, made: d.made, mine: d.by === id })),
       };
     },
     async write(user, b, id) {
@@ -306,13 +307,21 @@ export function club(o) {
       const to = isId(b.with) && b.with !== id && await get(`who:${b.with}`);
       if (!to) throw new Stop(404, 'not_here');
       if ((await blocked(b.with)).includes(id) || (await blocked(id)).includes(b.with)) throw new Stop(403, 'blocked');
-      const d = { id: random(9), ...await content(b), by: id, made: now() };
+      // A round of the rhythm game to play against. The app of the friend reads it and trusts nothing in it.
+      const ghost = typeof b.ghost === 'string' && b.ghost.length <= GHOST && b.ghost.startsWith('{') ? b.ghost : null;
+      if (b.ghost != null && !ghost) throw bad();
+      const said = ghost ? { text: line(b.text, 200), sticker: null, ghost: true } : await content(b);
+      const d = { id: random(9), ...said, by: id, made: now() };
+      if (ghost) await put(`ghost:${d.id}`, ghost);
       const where = `dm:${pair(id, b.with)}:`;
       await put(`${where}${d.id}`, d);
       const rows = await all(where);
       if (rows.length > LINES) {
         rows.sort(([, a], [, x]) => a.made - x.made);
-        for (const [k] of rows.slice(0, rows.length - LINES)) await store.delete(k);
+        for (const [k, old] of rows.slice(0, rows.length - LINES)) {
+          await store.delete(k);
+          if (old.ghost) await store.delete(`ghost:${old.id}`);
+        }
       }
       const last = d.text.slice(0, 80);
       const theirs = await get(`talk:${b.with}:${id}`);
@@ -329,7 +338,14 @@ export function club(o) {
       if (!d) throw new Stop(404, 'gone');
       if (d.by !== id) throw new Stop(403, 'not_your_own');
       await store.delete(name);
+      if (d.ghost) await store.delete(`ghost:${d.id}`);
       return ops.talk(user, b, id);
+    },
+    async ghost(user, b, id) {
+      const d = isId(b.with) && isId(b.line) && await get(`dm:${pair(id, b.with)}:${b.line}`);
+      const ghost = d?.ghost && await get(`ghost:${d.id}`);
+      if (!ghost) throw new Stop(404, 'gone');
+      return { ghost };
     },
     async block(user, b, id) {
       if (!isId(b.with) || b.with === id) throw bad();

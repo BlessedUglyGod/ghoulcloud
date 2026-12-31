@@ -1,6 +1,7 @@
 pub mod catalog;
 pub mod club;
 pub mod flow;
+pub mod ghost;
 pub mod hls;
 pub mod mark;
 pub mod oauth;

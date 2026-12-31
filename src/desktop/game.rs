@@ -4,6 +4,7 @@ use super::*;
 use dress::{Drawn, Dress, Look, SOUNDS};
 use egui::{pos2, vec2, Align2, Painter, Shape};
 use fingers::{Fingers, Tap};
+use ghoulcloud::ghost::{self, Ghost, Run, Shade};
 use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Kit, Level, Maker, Round, HIGH, WIDE};
 
 /// Silence before the first sound, to get ready.
@@ -39,9 +40,9 @@ pub(super) struct Game {
     track: Track,
     chart: u64,
     level: Level,
-    round: Round,
+    pub round: Round,
     /// Where the track is for the ear, in milliseconds, and the window's time of the last frame.
-    ms: f64,
+    pub ms: f64,
     last: f64,
     started: bool,
     /// When the deck was last told to play. It takes a moment to obey.
@@ -59,6 +60,8 @@ pub(super) struct Game {
     record: bool,
     was_full: bool,
     dress: Dress,
+    run: Run,
+    pub shade: Option<Shade>,
 }
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Tab {
@@ -80,6 +83,11 @@ pub(super) struct Rhythm {
     pub trouble: String,
     drop: Option<u64>,
     tab: Tab,
+    pub ghosts: Vec<Ghost>,
+    /// The friends to challenge are shown.
+    pub sending: bool,
+    /// Whose ghost to play against. Empty: one's own.
+    pub rival: String,
     /// The track of SoundCloud that was sent here from its menu.
     guest: Option<Track>,
 }
@@ -380,8 +388,8 @@ impl App {
             if cloud(t) {
                 let text = tr(
                     l,
-                    "Beta. SoundCloud has not approved this, and it may be switched off. Your rhythms for its tracks stay on this PC.",
-                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Твои ритмы под его треки остаются на этом ПК.",
+                    "Beta. SoundCloud has not approved this, and it may be switched off. Your rhythms for its tracks stay on this PC unless you send them to a friend.",
+                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Твои ритмы под его треки остаются на этом ПК, пока сам не отправишь их другу.",
                 );
                 label(ui, text, 12., p.soft);
                 if !self.state.game.cloud {
@@ -446,6 +454,7 @@ impl App {
                     about += &format!("  ·  {}: {best}", tr(l, "Best", "Рекорд"));
                 }
                 label(ui, about, 14., p.soft);
+                self.rivals_line(ui, p, c, t);
             }
             ui.horizontal_wrapped(|ui| {
                 if let Some(c) = &chosen {
@@ -503,6 +512,7 @@ impl App {
                     if button(ui, name, p, false).clicked() {
                         if sure {
                             self.rhythm.charts.retain(|x| x.id != c.id);
+                            self.drop_ghosts(c.id);
                             self.rhythm.chart = None;
                             self.save_charts();
                         }
@@ -598,6 +608,97 @@ impl App {
     pub(super) fn play_chart(&mut self, ctx: &egui::Context, t: &Track, chart: u64) {
         self.start_game(ctx, t, Mode::Play, chart);
     }
+    /// Those who played these circles: the listener first, then friends by their points.
+    fn rivals(&self, circles: &[Circle], chart: u64, level: Level) -> Vec<&Ghost> {
+        let print = ghost::print(circles);
+        let all = self.rhythm.ghosts.iter();
+        let here = |g: &&Ghost| g.chart == chart && g.level == level && g.print == print;
+        let mut all: Vec<&Ghost> = all.filter(here).collect();
+        all.sort_by_key(|g| (!g.by.is_empty(), std::cmp::Reverse(g.score)));
+        all
+    }
+    /// The one that was chosen, or the first there is.
+    fn rival<'a>(&self, all: &[&'a Ghost]) -> Option<&'a Ghost> {
+        let one = all.iter().find(|g| g.by == self.rhythm.rival);
+        one.or(all.first()).copied()
+    }
+    fn shade(&self, circles: &[Circle], chart: u64, level: Level) -> Option<Shade> {
+        let on = self.state.game.ghost;
+        let all = self.rivals(circles, chart, level);
+        Shade::new(self.rival(&all).filter(|_| on)?, circles)
+    }
+    fn rivals_line(&mut self, ui: &mut egui::Ui, p: Palette, c: &Chart, t: &Track) {
+        let l = self.state.lang;
+        let level = self.state.game.level;
+        let circles = rhythm::lay(&c.hits, level, c.id);
+        let all: Vec<Ghost> = self
+            .rivals(&circles, c.id, level)
+            .into_iter()
+            .cloned()
+            .collect();
+        if all.is_empty() {
+            return;
+        }
+        let on = self.state.game.ghost;
+        let now = self
+            .rival(&all.iter().collect::<Vec<_>>())
+            .map(|g| g.by.clone());
+        ui.horizontal_wrapped(|ui| {
+            if switch(ui, "game-ghost", tr(l, "Ghost", "Призрак"), on, p) {
+                self.state.game.ghost = !on;
+                self.save();
+            }
+            for g in all.iter().filter(|_| on) {
+                let who = if g.by.is_empty() {
+                    tr(l, "My best", "Мой рекорд")
+                } else {
+                    &g.by
+                };
+                let name = format!("{who}: {}", g.score);
+                if button(ui, name, p, now.as_ref() == Some(&g.by)).clicked() {
+                    self.rhythm.rival = g.by.clone();
+                }
+            }
+            if all.iter().any(|g| g.by.is_empty()) {
+                let name = tr(l, "Challenge a friend", "Бросить вызов другу");
+                if button(ui, name, p, self.rhythm.sending).clicked() {
+                    self.rhythm.sending = !self.rhythm.sending;
+                }
+            }
+        });
+        let own = all.iter().find(|g| g.by.is_empty());
+        let Some(g) = own.filter(|_| self.rhythm.sending) else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            label(ui, tr(l, "Send to", "Отправить"), 14., p.soft);
+            let friends = self.club.talks.iter().filter(|t| !t.blocked).take(12);
+            let friends: Vec<_> = friends.map(|t| t.with.clone()).collect();
+            for f in &friends {
+                if button(ui, &f.name, p, false).clicked() {
+                    self.challenge_in_talk(&f.id, g, t);
+                }
+            }
+            let hint = tr(
+                l,
+                "The file lands in the clipboard. Press Ctrl+V in any chat, your friend drops it on the window",
+                "Файл окажется в буфере. Нажми Ctrl+V в любом чате, а друг перетащит его в окно",
+            );
+            let name = tr(l, "As a file", "Файлом");
+            if button(ui, name, p, false).on_hover_text(hint).clicked() {
+                self.rhythm.sending = false;
+                self.send_ghost(g, t);
+            }
+            if friends.is_empty() {
+                let text = tr(
+                    l,
+                    "Those you have written to will be here.",
+                    "Здесь появятся те, с кем ты переписываешься.",
+                );
+                label(ui, text, 13., p.soft);
+            }
+        });
+    }
     fn start_game(&mut self, ctx: &egui::Context, t: &Track, mode: Mode, chart: u64) {
         if self.in_room() {
             self.say(
@@ -615,12 +716,28 @@ impl App {
         if !full {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
+        self.discord.round(Some(ghoulcloud::presence::Round {
+            title: t.title.clone(),
+            artist: self.artist(t).to_owned(),
+            cover_url: t.cover_url.clone(),
+            link: match &t.source {
+                Source::SoundCloud(url) => Some(url.clone()),
+                _ => None,
+            },
+            started_ms: unix_ms(),
+            rank: None,
+        }));
+        let circles = rhythm::lay(&hits, level, chart);
         self.game = Some(Box::new(Game {
+            shade: self
+                .shade(&circles, chart, level)
+                .filter(|_| mode == Mode::Play),
+            run: Run::default(),
             mode,
             stage: Stage::Run,
             chart,
             level,
-            round: Round::new(rhythm::lay(&hits, level, chart), level),
+            round: Round::new(circles, level),
             lyrics: self
                 .words_of(t)
                 .map(|w| timed_lines(&w))
@@ -644,6 +761,7 @@ impl App {
     }
     fn leave_game(&mut self, ctx: &egui::Context) {
         let Some(g) = self.game.take() else { return };
+        self.discord.round(None);
         self.engine.pause();
         if !g.was_full {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -768,6 +886,13 @@ impl App {
                 let taps = robot(&g, field, taps);
                 if g.stage == Stage::Run {
                     self.play_taps(&mut g, field, now, &taps, &mut knocks);
+                    if let Some(at) = ctx.input(|i| i.pointer.latest_pos()) {
+                        let (ms, at) = (g.ms, field.back(at));
+                        g.run.see(ms, at);
+                    }
+                    if let Some(s) = &mut g.shade {
+                        s.step(g.ms);
+                    }
                 }
                 let paint = ui.painter().clone();
                 wallpaper(&paint, view, p);
@@ -782,6 +907,9 @@ impl App {
                     _ => self.draw_recording(&paint, view, &g, now, p),
                 }
                 self.draw_counters(&paint, view, &g, now, p);
+                if let Some(s) = g.shade.as_ref().filter(|_| g.stage != Stage::Over) {
+                    draw_shade(&paint, field, s, g.ms, p);
+                }
                 if g.stage == Stage::Run {
                     dress::cursor(ctx, &paint, &g.dress, view);
                 }
@@ -817,6 +945,11 @@ impl App {
                 c.best[level] = c.best[level].max(g.round.score);
             }
             self.save_charts();
+            let mut own = self.rivals(&g.round.circles, g.chart, g.level).into_iter();
+            let own = own.find(|x| x.by.is_empty()).map_or(0, |x| x.score);
+            if g.round.score > own {
+                self.keep_ghost(g.run.ghost(g.chart, g.level, &g.round));
+            }
         }
         if finish {
             self.keep_recording(&g);
@@ -851,7 +984,11 @@ impl App {
                 continue;
             }
             let (x, y) = field.back(t.at);
-            match g.round.press(ms as i64, t.key, x, y) {
+            let hit = g.round.press(ms as i64, t.key, x, y);
+            if hit.is_some() {
+                g.run.tap(ms as i64, t.key, (x, y));
+            }
+            match hit {
                 Some((i, Some(grade))) => {
                     g.combo_at = now;
                     knocks.push((grade as u8, t.key));
@@ -917,6 +1054,17 @@ impl App {
             let acc = format!("{:.2} %", g.round.accuracy() * 100.);
             let below = top.translate(vec2(0., 28.));
             fit(paint, below, &acc, 16., 600, p.soft, right);
+            if let Some(s) = &g.shade {
+                let ahead = g.round.score as i64 - s.round.score as i64;
+                let who = if s.by.is_empty() {
+                    tr(l, "ghost", "призрак")
+                } else {
+                    &s.by
+                };
+                let ink = if ahead < 0 { p.soft } else { p.accent };
+                let r = below.translate(vec2(0., 26.));
+                fit(paint, r, &format!("{who}  {ahead:+}"), 16., 700, ink, right);
+            }
             if g.round.combo > 1 {
                 let jump = 1. + 0.22 * (1. - ((now - g.combo_at) / 0.16).clamp(0., 1.)) as f32;
                 let r = Rect::from_min_size(
@@ -1061,6 +1209,9 @@ impl App {
         g.keys.clear();
         g.taps.clear();
         g.bursts.clear();
+        g.run = Run::default();
+        // The last round may have made a better one.
+        g.shade = self.shade(&g.round.circles, g.chart, g.level);
         g.fingers.take(ctx);
     }
     fn result_card(
@@ -1073,7 +1224,7 @@ impl App {
     ) -> bool {
         let l = self.state.lang;
         let mut leave = false;
-        let r = Rect::from_center_size(view.center(), vec2(640., 262.));
+        let r = Rect::from_center_size(view.center(), vec2(640., 286.));
         surface(ui.painter(), r, p, Surface::Slab);
         let mark = Rect::from_min_size(r.min + vec2(24., 30.), vec2(150., 130.));
         let rank = g.round.rank();
@@ -1102,6 +1253,21 @@ impl App {
                 g.round.longest
             );
             label(ui, line, 16., p.text);
+            if let Some(s) = &g.shade {
+                let ahead = g.round.score as i64 - s.score as i64;
+                let who = if s.by.is_empty() {
+                    tr(l, "Your ghost", "Твой призрак")
+                } else {
+                    &s.by
+                };
+                let end = match ahead {
+                    1.. => format!("{} +{ahead}", tr(l, "beaten,", "побеждён,")),
+                    0 => tr(l, "a draw", "ничья").into(),
+                    _ => format!("{} {}", tr(l, "is ahead by", "впереди на"), -ahead),
+                };
+                let ink = if ahead > 0 { p.accent } else { p.soft };
+                label(ui, format!("{who}: {}, {end}", s.score), 14.5, ink);
+            }
             let [a, b, c, d] = g.round.counts;
             let line = format!(
                 "{}: {a}  ·  {}: {b}  ·  {}: {c}  ·  {}: {d}",
@@ -1140,6 +1306,30 @@ impl App {
             });
         });
         leave
+    }
+}
+/// The hand of the ghost with the way it just came, and a ring when it presses.
+fn draw_shade(paint: &Painter, field: Field, s: &Shade, ms: f64, p: Palette) {
+    if ms < 0. {
+        return;
+    }
+    let at = |ms: f64| {
+        let (x, y) = s.place(ms);
+        field.from + vec2(x, y) * field.k
+    };
+    let size = 9. * field.k.clamp(1., 2.);
+    for i in (1..12).rev() {
+        let old = 1. - i as f32 / 12.;
+        let c = alpha(p.text, (60. * old) as u8);
+        paint.circle_filled(at(ms - i as f64 * 16.), size * (0.3 + 0.5 * old), c);
+    }
+    let now = at(ms);
+    let press = (1. - (ms - s.hit) / 160.).clamp(0., 1.) as f32;
+    paint.circle_filled(now, size, alpha(p.text, 70));
+    paint.circle_stroke(now, size, Stroke::new(2_f32, alpha(p.text, 150)));
+    if press > 0. {
+        let c = alpha(p.text, (150. * press) as u8);
+        paint.circle_stroke(now, size * (2.2 - press), Stroke::new(2_f32, c));
     }
 }
 /// For pictures and measurements: a hand that is a little off, now and then not there at all.

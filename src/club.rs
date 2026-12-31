@@ -81,6 +81,8 @@ pub struct Talk {
 pub struct Line {
     pub id: String,
     pub text: String,
+    /// A round to play against comes with it.
+    pub ghost: bool,
     pub sticker: Option<String>,
     pub made: u64,
     pub mine: bool,
@@ -96,6 +98,7 @@ pub struct Letters {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Answer {
+    pub ghost: String,
     pub songs: Vec<Song>,
     pub maps: Vec<Map>,
     pub map: Option<Map>,

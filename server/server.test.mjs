@@ -515,6 +515,16 @@ test('club: messages between two people', async (t) => {
   assert.equal((await b('unwrite', { with: me.with.id, line: back.lines[1].id })).lines.length, 1);
   assert.equal((await b('switch', { what: 'rhythm', on: false })).error, 'not_allowed');
   assert.deepEqual((await b('talks')).off, []);
+  // A challenge travels with a line and goes with it.
+  const sent = (await b('write', { with: me.with.id, text: 'Night Bus, 777', ghost: '{"chart":"secret beat"}' })).lines.at(-1);
+  assert.deepEqual([sent.text, sent.ghost], ['Night Bus, 777', true]);
+  const line = sent.id;
+  assert.equal((await a('ghost', { with: to.id, line })).ghost, '{"chart":"secret beat"}');
+  assert.equal((await e('ghost', { with: to.id, line })).error, 'gone');
+  assert.equal((await b('write', { with: me.with.id, text: 'x', ghost: 'x' })).status, 400);
+  assert.ok(!s.file().includes('secret beat'));
+  await b('unwrite', { with: me.with.id, line });
+  assert.ok(!s.file().includes('"ghost:'));
   // A third person sees nothing of it.
   assert.equal((await e('talks')).talks.length, 0);
   assert.equal((await e('talk', { with: to.id })).lines.length, 0);

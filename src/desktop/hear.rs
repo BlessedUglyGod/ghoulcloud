@@ -36,12 +36,25 @@ impl App {
         if std::mem::replace(&mut self.rhythm.loaded, true) {
             return;
         }
+        self.load_ghosts();
         let file = self.charts_file();
         let Ok(text) = std::fs::read_to_string(&file) else {
             return;
         };
         match serde_json::from_str(&text) {
-            Ok(all) => self.rhythm.charts = all,
+            Ok(all) => {
+                self.rhythm.charts = all;
+                // 0.22 and 0.23 took rhythms from files under half a name: they stood beside their track.
+                for c in &mut self.rhythm.charts {
+                    if let Some(t) =
+                        c.of.as_deref_mut()
+                            .filter(|t| t.id.starts_with("soundcloud:"))
+                    {
+                        t.id = format!("sc:{}", t.id);
+                        c.track = t.id.clone();
+                    }
+                }
+            }
             // Never written over: somebody's evening may be in it.
             Err(_) => {
                 let aside = format!("rhythms-damaged-{}.json", unix_ms() / 1000);

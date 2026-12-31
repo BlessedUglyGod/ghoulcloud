@@ -1,7 +1,7 @@
 //! For checks only (feature "puppet", never in a release): a script writes what to do into a folder,
 //! the real window does it and photographs itself. One command a line in `do.txt`:
 //! move X Y, left X Y, right X Y, down X Y, up X Y, gone, scroll DY, key NAME, text WORDS, size W H,
-//! rdown X Y, rup X Y, wait SECONDS, shot NAME, shaders, bench SECONDS, zoom N, get PATH (asks SoundCloud, the answer goes to get-N.txt).
+//! drop PATH, rdown X Y, rup X Y, wait SECONDS, shot NAME, shaders, bench SECONDS, zoom N, get PATH (asks SoundCloud, the answer goes to get-N.txt).
 use super::*;
 use egui::{pos2, Event as Input, PointerButton, UserData, ViewportCommand};
 use std::{collections::VecDeque, sync::Mutex};
@@ -105,6 +105,13 @@ pub(super) fn play(ctx: &egui::Context, raw: &mut egui::RawInput) {
             .unwrap_or(0.)
     };
     let at = pos2(n(0), n(1));
+    if what == "drop" {
+        raw.dropped_files.push(egui::DroppedFile {
+            path: Some(rest.join(" ").into()),
+            ..Default::default()
+        });
+        return;
+    }
     let press = |button, pressed| Input::PointerButton {
         pos: at,
         button,

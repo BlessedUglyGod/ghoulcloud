@@ -39,6 +39,8 @@ mod dress;
 mod fingers;
 #[path = "desktop/game.rs"]
 mod game;
+#[path = "desktop/ghosts.rs"]
+mod ghosts;
 #[path = "desktop/glass.rs"]
 mod glass;
 #[path = "desktop/hear.rs"]

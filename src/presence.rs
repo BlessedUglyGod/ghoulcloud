@@ -271,6 +271,48 @@ pub fn activity(now: &Playing, prefs: &Prefs, russian: bool) -> Value {
     a["buttons"] = json!([{ "label": label, "url": PAGE }]);
     a
 }
+/// While the rhythm game is open, also in its pauses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Round {
+    pub title: String,
+    pub artist: String,
+    pub cover_url: Option<String>,
+    pub link: Option<String>,
+    pub started_ms: u64,
+    /// Points and the place in the world, when there are any.
+    pub rank: Option<String>,
+}
+pub fn round_activity(r: &Round, prefs: &Prefs, russian: bool) -> Value {
+    let song = Playing {
+        title: r.title.clone(),
+        artist: r.artist.clone(),
+        cover_url: r.cover_url.clone(),
+        link: r.link.clone(),
+        started_ms: r.started_ms,
+        length_ms: None,
+    };
+    let mut a = activity(&song, prefs, russian);
+    a["type"] = json!(0);
+    a["details"] = json!(if russian {
+        "Тыкает лапкой по кружочкам"
+    } else {
+        "Tapping circles with a paw"
+    });
+    let title = r.title.trim();
+    let parts = [prefs.share_track.then_some(title), r.rank.as_deref()];
+    let parts: Vec<&str> = parts
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect();
+    if let Some(all) = a.as_object_mut() {
+        all.remove("state");
+    }
+    if let Some(text) = line(&parts.join(" · ")) {
+        a["state"] = json!(text);
+    }
+    a
+}
 pub fn set_activity(pid: u32, nonce: u64, activity: Option<&Value>) -> Value {
     json!({
         "cmd": "SET_ACTIVITY",
@@ -353,6 +395,27 @@ mod tests {
         assert_eq!(a["timestamps"]["end"], 1_090_000);
         assert_eq!(a["buttons"].as_array().unwrap().len(), 1);
         assert_eq!(a["buttons"][0]["url"], PAGE);
+    }
+    #[test]
+    fn the_game_has_a_card_of_its_own() {
+        let mut r = Round {
+            title: "Night bus".into(),
+            artist: "Fixture".into(),
+            cover_url: None,
+            link: None,
+            started_ms: 5,
+            rank: None,
+        };
+        let mut p = Prefs::default();
+        let a = round_activity(&r, &p, true);
+        assert_eq!((&a["type"], &a["state"]), (&json!(0), &json!("Night bus")));
+        assert_eq!(a["details"], "Тыкает лапкой по кружочкам");
+        assert!(a["timestamps"].get("end").is_none());
+        r.rank = Some("#3".into());
+        assert_eq!(round_activity(&r, &p, true)["state"], "Night bus · #3");
+        p.share_track = false;
+        let a = round_activity(&r, &p, true).to_string();
+        assert!(!a.contains("Night") && !a.contains("Fixture"), "{a}");
     }
     #[test]
     fn the_first_word_is_the_listeners_own() {

@@ -620,6 +620,79 @@ fn rhythm_game(d: &mut Desk) {
     d.settle();
     press(d, "Leave", "Выйти");
     assert!(d.app.game.is_none() && d.app.page == Page::Rhythm);
+    assert!(
+        d.app.rhythm.ghosts.is_empty(),
+        "a round that was left leaves no ghost"
+    );
+    // A whole round, then against its ghost.
+    let (title, level) = (t.title.clone(), d.app.state.game.level);
+    press(d, "Play", "Играть");
+    let mut score = [0, 0];
+    for (turn, score) in score.iter_mut().enumerate() {
+        d.app.engine.deck.borrow_mut().playing = false;
+        (0..40).for_each(|_| d.tick(0.1, vec![]));
+        let circles = d.app.game.as_ref().unwrap().round.circles.clone();
+        let end = circles.last().unwrap().ms as f64 / 1000. + 2.;
+        let count = if turn == 0 { 9 } else { circles.len() };
+        let (mut at, mut next) = (0., 0);
+        while at < end {
+            d.app.engine.deck.borrow_mut().at = Duration::from_secs_f64(at);
+            let g = d.app.game.as_ref().unwrap();
+            let due = circles
+                .get(next)
+                .filter(|c| next < count && c.ms as f64 <= g.ms);
+            let mut events = vec![];
+            if let Some(c) = due {
+                let view = d.ctx.screen_rect();
+                let k = (view.width() * 0.84 / WIDE).min((view.height() - 170.).max(120.) / HIGH);
+                let from = view.center() + vec2(0., 6.) - vec2(WIDE, HIGH) * k * 0.5;
+                events.push(Input::PointerMoved(from + vec2(c.x, c.y) * k));
+                events.extend(keyevent(Key::Z, egui::Modifiers::NONE));
+                next += 1;
+            }
+            d.tick(0.02, events);
+            at += 0.02;
+        }
+        d.settle();
+        let g = d.app.game.as_ref().unwrap();
+        *score = g.round.score;
+        assert_eq!(g.shade.is_some(), turn == 1, "{title}");
+        if turn == 0 {
+            press(d, "Again", "Заново");
+        }
+    }
+    assert!(score[1] > score[0] && score[0] > 0, "{score:?}");
+    press(d, "Leave", "Выйти");
+    let mine: Vec<_> = d
+        .app
+        .rhythm
+        .ghosts
+        .iter()
+        .map(|g| (g.level, g.score))
+        .collect();
+    assert_eq!(mine, [(level, score[1])], "the better one stays");
+    let bob = ghoulcloud::club::Talk {
+        with: ghoulcloud::club::Person {
+            id: "bobbobbob".into(),
+            name: "Bob".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    d.app.club.talks = vec![bob];
+    press(d, "Challenge a friend", "Бросить вызов другу");
+    press(d, "As a file", "Файлом");
+    assert_eq!(last(d), format!("challenge {}", score[1]));
+    press(d, "Challenge a friend", "Бросить вызов другу");
+    press(d, "Bob", "Bob");
+    let sent = log(d)
+        .into_iter()
+        .rfind(|x| x.contains(r#""op":"write""#))
+        .unwrap();
+    assert!(sent.contains(&format!("round of {}", score[1])), "{sent}");
+    assert_eq!(d.app.page, Page::Talk("bobbobbob".into()));
+    d.key(Key::Num6);
+    d.settle();
     // Eight taps on the beat.
     press(d, "Tap the tempo", "Настучать темп");
     for _ in 0..30 {
@@ -784,7 +857,7 @@ fn shared_things(d: &mut Desk) {
     put(d, "vote", json!({ "map": map(1, 3.5) }));
     put(d, "says", json!({ "says": says }));
     put(d, "say", json!({ "says": says }));
-    let letters = json!({ "with": bob, "lines": [{ "id": "line-one", "text": "hi there", "made": 5, "mine": false }] });
+    let letters = json!({ "with": bob, "lines": [{ "id": "line-one", "text": "hi there", "ghost": true, "made": 5, "mine": false }] });
     put(d, "talk", letters.clone());
     put(d, "write", letters);
     put(
@@ -862,6 +935,9 @@ fn shared_things(d: &mut Desk) {
     d.settle();
     assert!(!d.texts("hi there").is_empty() || !d.names_with("hi there").is_empty());
     assert_eq!(d.app.club.unread, 0);
+    put(d, "ghost", json!({ "ghost": "a round" }));
+    press(d, "Accept the challenge", "Принять вызов");
+    assert_eq!(last(d), "accept a round");
 }
 fn cover_colors(d: &mut Desk) {
     let l = d.app.state.lang;

@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.24.0 · 2026-12-31 · Ghosts
+- The best round of every rhythm and level is kept by itself: the way of the cursor and the presses, a few KB. Next time it plays along as a pale cursor, and the difference in points is shown all the time. A switch hides it.
+- Challenge a friend: the rhythm and your round go as a private message, and the friend plays against you with one press. Or as a file for any other chat, to be dropped on the window. The points are not believed, the round is played through again.
+- Discord shows a card of its own while the game is open, also in the countdown and in pauses. Before, the card went away there.
+- A rhythm from a file now stands with its track of SoundCloud, not beside it.
+- Ghosts stay on the PC. Only a challenge you send as a message goes through the server, sealed like the message itself.
+
 ## 0.23.0 · 2026-12-30 · Skins
 - Skins of OSU in the rhythm game. Drop an .osk file on the window, choose it, or take all skins of the OSU on this PC with one button.
 - Circles with their ring, colors and hit marks, digits, hit sounds and the cursor can each come from a different skin. What a skin lacks stays ours.

@@ -843,6 +843,21 @@ impl App {
             ),
         });
     }
+    pub(super) fn challenge_in_talk(
+        &mut self,
+        with: &str,
+        g: &ghoulcloud::ghost::Ghost,
+        t: &Track,
+    ) {
+        let Some(sent) = self.challenge(g, t) else {
+            return;
+        };
+        let text = format!("{}, {}", t.title, g.score);
+        let body = json!({ "op": "write", "with": with, "text": text, "ghost": sent });
+        self.rhythm.sending = false;
+        self.open_talk(with);
+        self.club_call(body, |a: &mut App, r| a.letters_came(r));
+    }
     pub(super) fn talks_page(&mut self, ui: &mut egui::Ui, p: Palette) {
         let l = self.state.lang;
         pages::head(ui, p, tr(l, "Messages", "Сообщения"), |_| {});
@@ -947,6 +962,13 @@ impl App {
                     ui.add_space(6.);
                     if let Some(id) = &m.sticker {
                         self.sticker_shown(ui, p, id, 132.);
+                    }
+                    if m.ghost && !m.mine {
+                        let name = tr(l, "Accept the challenge", "Принять вызов");
+                        if button(ui, name, p, true).clicked() {
+                            let body = json!({ "op": "ghost", "with": with, "line": m.id });
+                            self.club_ask(body, |a, x| a.accept(&x.ghost));
+                        }
                     }
                     if !m.text.is_empty() {
                         bubble(ui, p, &m.text, most, m.mine);

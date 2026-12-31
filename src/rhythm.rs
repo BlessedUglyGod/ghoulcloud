@@ -49,8 +49,25 @@ pub struct Chart {
 impl Chart {
     /// From a file somebody sent. Nothing in it is trusted.
     pub fn read(text: &str) -> Option<Self> {
-        let mut c: Self = serde_json::from_str(text).ok()?;
-        let t = c.of.as_deref_mut()?;
+        let c: Self = serde_json::from_str(text).ok()?;
+        c.of.is_some().then(|| c.clean())?
+    }
+    /// Only what is possible and harmless. Without a track of SoundCloud it belongs to no track yet.
+    pub fn clean(mut self) -> Option<Self> {
+        let c = &mut self;
+        let order = c.hits.windows(2).all(|w| w[0].ms < w[1].ms);
+        let some = (4..=6000).contains(&c.hits.len());
+        let keys = |h: &Hit| (1..=8).contains(&h.keys) && h.force <= 100;
+        if !(order && some && c.hits.iter().all(keys)) || !c.bpm.is_finite() {
+            return None;
+        }
+        (c.best, c.played, c.shared) = ([0; 4], 0, String::new());
+        c.track.clear();
+        let short = |s: &str| s.chars().count() <= 200;
+        let Some(t) = c.of.as_deref_mut() else {
+            let fine = !c.title.is_empty() && [&c.title, &c.artist, &c.by].iter().all(|s| short(s));
+            return fine.then_some(self);
+        };
         let crate::Source::SoundCloud(url) = &t.source else {
             return None;
         };
@@ -64,23 +81,17 @@ impl Chart {
             .cover_url
             .take()
             .filter(|w| crate::catalog::official_artwork_url(w).is_some());
-        let urn = t.id.strip_prefix("soundcloud:tracks:")?;
-        let fine = !urn.is_empty() && urn.len() < 25 && urn.bytes().all(|b| b.is_ascii_digit());
-        let order = c.hits.windows(2).all(|w| w[0].ms < w[1].ms);
-        let some = (4..=6000).contains(&c.hits.len());
-        let keys = c
-            .hits
-            .iter()
-            .all(|h| (1..=8).contains(&h.keys) && h.force <= 100);
-        let words = [&t.title, &t.artist, &c.by]
-            .iter()
-            .all(|s| s.chars().count() <= 200);
-        if !(fine && order && some && keys && words) || !c.bpm.is_finite() {
+        // The app writes "sc:" before the name SoundCloud gives a track.
+        let urn = t.id.strip_prefix("sc:").unwrap_or(&t.id);
+        let urn = urn.strip_prefix("soundcloud:tracks:")?;
+        let fine =
+            !urn.is_empty() && urn.len() < 25 && urn.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !fine || ![&t.title, &t.artist, &c.by].iter().all(|s| short(s)) {
             return None;
         }
+        t.id = format!("sc:soundcloud:tracks:{urn}");
         (c.track, c.title, c.artist) = (t.id.clone(), t.title.clone(), t.artist.clone());
-        (c.best, c.played, c.shared) = ([0; 4], 0, String::new());
-        Some(c)
+        Some(self)
     }
 }
 /// What a hit sounds like.
@@ -136,6 +147,8 @@ pub struct Settings {
     pub cloud: bool,
     /// Skins for the circles, the digits, the sounds and the cursor. Empty: our own.
     pub skins: [String; 4],
+    /// Play against the best round, one's own or a friend's.
+    pub ghost: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -147,6 +160,7 @@ impl Default for Settings {
             loud: 60,
             cloud: false,
             skins: Default::default(),
+            ghost: true,
         }
     }
 }
@@ -1047,7 +1061,7 @@ mod tests {
         let c = read(&good).unwrap();
         assert_eq!(
             (c.track.as_str(), c.title.as_str()),
-            ("soundcloud:tracks:7", "Night Bus")
+            ("sc:soundcloud:tracks:7", "Night Bus")
         );
         assert!(c.shared.is_empty() && c.of.unwrap().cover_url.is_none());
         for (id, url) in [

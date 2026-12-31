@@ -39,6 +39,7 @@ enum Msg {
     Now(Option<Playing>),
     Prefs(Prefs, bool),
     Room(Option<Room>),
+    Round(Option<rp::Round>),
     Quit,
 }
 /// Handed to the audio thread.
@@ -58,6 +59,10 @@ pub(super) struct Discord {
     thread: Option<thread::JoinHandle<()>>,
 }
 impl Discord {
+    /// The rhythm game was opened or left.
+    pub(super) fn round(&self, round: Option<rp::Round>) {
+        let _ = self.tx.send(Msg::Round(round));
+    }
     /// `joined` gets the code when an invitation was accepted in Discord.
     pub(super) fn new(
         prefs: Prefs,
@@ -78,6 +83,7 @@ impl Discord {
                     russian,
                     now: None,
                     room: None,
+                    round: None,
                     joined: Box::new(joined),
                     pipe: None,
                     shown: None,
@@ -262,6 +268,7 @@ struct Service {
     russian: bool,
     now: Option<Playing>,
     room: Option<Room>,
+    round: Option<rp::Round>,
     joined: Box<dyn Fn(String) + Send>,
     pipe: Option<Pipe>,
     /// The card Discord has accepted.
@@ -281,7 +288,10 @@ impl Service {
         let now = self.now.as_ref();
         match &self.room {
             Some(r) => Some(rp::room_activity(now, r, &self.prefs, self.russian)),
-            None => now.map(|n| rp::activity(n, &self.prefs, self.russian)),
+            None => match &self.round {
+                Some(r) => Some(rp::round_activity(r, &self.prefs, self.russian)),
+                None => now.map(|n| rp::activity(n, &self.prefs, self.russian)),
+            },
         }
     }
     fn run(mut self) {
@@ -326,6 +336,7 @@ impl Service {
                 Some(Msg::Quit) => break,
                 Some(Msg::Now(n)) => self.now = n,
                 Some(Msg::Room(r)) => self.room = r,
+                Some(Msg::Round(r)) => self.round = r,
                 Some(Msg::Prefs(p, russian)) => {
                     if p != self.prefs {
                         self.refused = None;
