@@ -2,6 +2,7 @@
 use super::*;
 use egui::{pos2, vec2, Align2};
 use ghoulcloud::club::{self, Answer, Letters, Map, Person, Say, Shelf, Song, Talk};
+use ghoulcloud::club::{Gain, Place, Rank};
 use ghoulcloud::rhythm::{Chart, Maker};
 use serde_json::{json, Value};
 
@@ -70,6 +71,14 @@ pub(super) struct Club {
     pub making: Option<Making>,
     pub waiting: u32,
     trouble: String,
+    pub rank: Option<Rank>,
+    gain: Option<Gain>,
+    /// The round is on its way to the server.
+    pub counting: bool,
+    top: Vec<Place>,
+    top_at: Option<f64>,
+    show: String,
+    discord: String,
     /// Switched off for everybody by the owner.
     pub off: Vec<String>,
 }
@@ -184,6 +193,7 @@ impl App {
             a.club.unread = unread;
             a.club.talks = x.talks;
             a.club.off = x.off;
+            a.club.rank = x.rank;
         });
     }
     /// Only the owner can: a part of the app is off or on for everybody within two minutes.
@@ -649,6 +659,174 @@ impl App {
             } else {
                 a.play_chart(&ctx, &t, id);
             }
+        });
+    }
+    /// The server plays the round again and says what it is worth.
+    pub(super) fn send_score(&mut self, g: &game::Game) {
+        self.club.gain = None;
+        self.club.trouble.clear();
+        let Some(c) = self.rhythm.charts.iter().find(|c| c.id == g.chart) else {
+            return;
+        };
+        if !self.in_club() {
+            return;
+        }
+        let (circles, taps) = g.run.sent(&g.round);
+        let o = c.osu.as_ref();
+        // A rhythm that came from a friend in a file is not one's own.
+        let maker = if c.by.is_empty() {
+            json!(c.maker)
+        } else {
+            json!("Theirs")
+        };
+        let body = json!({
+            "op": "score", "circles": circles, "taps": taps, "radius": g.round.radius,
+            "level": g.level as u8, "maker": maker, "title": c.title, "artist": c.artist,
+            "map": (!c.shared.is_empty()).then_some(&c.shared), "osu": o.map(|o| o.map),
+            "shift": o.map_or(0, |o| o.shift), "cloud": c.of.is_some(),
+        });
+        self.club.counting = true;
+        self.club_call(body, |a: &mut App, r| {
+            a.club.counting = false;
+            let r = r.and_then(|v| serde_json::from_value::<Answer>(v).map_err(|e| e.to_string()));
+            match r {
+                Ok(x) => {
+                    (a.club.rank, a.club.gain) = (x.rank, x.gain);
+                    a.club.top_at = None;
+                }
+                Err(e) => a.club.trouble = words(a.state.lang, &e),
+            }
+            // The new place stands on the card at once.
+            if let Some((t, since)) = a.game.as_ref().map(|g| (g.track.clone(), g.since)) {
+                a.tell_round(&t, since);
+            }
+        });
+    }
+    /// Under the points of a round.
+    pub(super) fn gain_line(&self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        if self.club.counting {
+            label(
+                ui,
+                tr(l, "Counting the points…", "Считаю очки…"),
+                14.5,
+                p.soft,
+            );
+        } else if let (Some(g), Some(r)) = (&self.club.gain, &self.club.rank) {
+            let what = if g.counted {
+                format!("{}pp  (+{})", g.pp, g.plus)
+            } else {
+                tr(
+                    l,
+                    "Your own rhythm: experience only",
+                    "Свой ритм: только опыт",
+                )
+                .into()
+            };
+            let level = tr(l, "level", "уровень");
+            let line = format!("{what}  ·  {}  ·  {level} {}", r.line(), r.level);
+            label(ui, line, 14.5, p.accent);
+        } else if !self.club.trouble.is_empty() {
+            label(ui, self.club.trouble.as_str(), 14., p.soft);
+        }
+    }
+    pub(super) fn top_page(&mut self, ui: &mut egui::Ui, p: Palette) {
+        let l = self.state.lang;
+        if !self.in_club() {
+            let text = tr(
+                l,
+                "Sign in to have a place here.",
+                "Войди в аккаунт, чтобы попасть в топ.",
+            );
+            pages::empty(ui, p, text, "");
+            self.sign_in(ui, p, true);
+            return;
+        }
+        // Looked at again while somebody looks at it.
+        let now = ui.input(|i| i.time);
+        if self.club.top_at.is_none_or(|t| now - t > 10.) {
+            self.club.top_at = Some(now);
+            self.ask_top(json!({ "op": "top" }));
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(10));
+        self.club_trouble(ui, p);
+        let text = match &self.club.rank {
+            Some(r) => format!("{}  ·  {} {}", r.line(), tr(l, "level", "уровень"), r.level),
+            None => tr(
+                l,
+                "Play a round to get your first points.",
+                "Сыграй раунд, чтобы получить первые очки.",
+            )
+            .into(),
+        };
+        label(ui, text, 20., p.text);
+        let text = tr(
+            l,
+            "The best round of every rhythm counts: how hard it is, how exact you are, the longest row. Every round gives experience. Automatic rhythms, maps of OSU and rhythms of others give pp, your own give experience only.",
+            "Считается лучший раунд на каждом ритме: сложность, точность и длина серии. Опыт даёт любая игра. Очки pp дают авторитмы, карты OSU и чужие ритмы, свои дают только опыт.",
+        );
+        label(ui, text, 13., p.soft);
+        ui.horizontal_wrapped(|ui| {
+            label(ui, tr(l, "Others see", "Другие видят"), 14., p.soft);
+            let hint = tr(l, "Your name on Discord", "Твой ник в Discord");
+            field(ui, "top-discord", &mut self.club.discord, hint, p, 200., false);
+            let mut chosen = None;
+            for (show, name) in [
+                ("discord", "Discord"),
+                ("soundcloud", "SoundCloud"),
+                ("name", tr(l, "Only the name", "Только имя")),
+            ] {
+                if button(ui, name, p, self.club.show == show).clicked() {
+                    chosen = Some(show);
+                }
+            }
+            if let Some(show) = chosen {
+                if show == "discord" && self.club.discord.trim().len() < 2 {
+                    self.say("Write your name on Discord first.", "Сначала впиши свой ник в Discord.");
+                } else {
+                    self.ask_top(json!({ "op": "profile", "show": show, "discord": self.club.discord.trim() }));
+                }
+            }
+        });
+        for x in self.club.top.clone() {
+            let mut about = format!(
+                "{}pp  ·  {} {}  ·  {}: {}",
+                x.pp,
+                tr(l, "level", "уровень"),
+                x.level,
+                tr(l, "rounds", "раундов"),
+                x.plays
+            );
+            if !x.discord.is_empty() {
+                about += &format!("  ·  Discord: {}", x.discord);
+            } else if x.with.urn.is_some() {
+                about += "  ·  SoundCloud";
+            }
+            let you = if x.mine {
+                tr(l, " (you)", " (ты)")
+            } else {
+                ""
+            };
+            let name = format!("#{}  {}{you}", x.place, x.with.name);
+            let face = plain_face(&format!("user:club:{}", x.with.id), &x.with.name);
+            if self.line_row(ui, p, ("top", &x.with.id), &face, &name, &about, false) {
+                if let Some(urn) = &x.with.urn {
+                    self.visit_urn(urn);
+                } else if !x.discord.is_empty() {
+                    ui.ctx().copy_text(x.discord.clone());
+                    self.say("The Discord name is copied.", "Ник в Discord скопирован.");
+                }
+            }
+        }
+    }
+    fn ask_top(&mut self, body: Value) {
+        self.club_ask(body, |a, x| {
+            (a.club.top, a.club.rank) = (x.top, x.rank);
+            // What is being typed stays.
+            if a.club.show != x.show || a.club.discord.is_empty() {
+                a.club.discord = x.discord;
+            }
+            a.club.show = x.show;
         });
     }
     /// A round of a shared rhythm is over: it counts for the list of popular ones.

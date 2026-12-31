@@ -37,9 +37,9 @@ struct Finger {
 pub(super) struct Game {
     mode: Mode,
     stage: Stage,
-    track: Track,
-    chart: u64,
-    level: Level,
+    pub track: Track,
+    pub chart: u64,
+    pub level: Level,
     pub round: Round,
     /// Where the track is for the ear, in milliseconds, and the window's time of the last frame.
     pub ms: f64,
@@ -60,7 +60,8 @@ pub(super) struct Game {
     record: bool,
     was_full: bool,
     dress: Dress,
-    run: Run,
+    pub run: Run,
+    pub since: u64,
     pub shade: Option<Shade>,
 }
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -68,6 +69,7 @@ enum Tab {
     #[default]
     Tracks,
     Popular,
+    Top,
     Maps,
     Skins,
 }
@@ -244,6 +246,7 @@ impl App {
             for (tab, name) in [
                 (Tab::Tracks, tr(l, "My tracks", "Мои треки")),
                 (Tab::Popular, tr(l, "Popular", "Популярное")),
+                (Tab::Top, tr(l, "Top", "Топ")),
                 (Tab::Maps, tr(l, "Maps of OSU", "Карты OSU")),
                 (Tab::Skins, tr(l, "Skins", "Скины")),
             ] {
@@ -255,6 +258,7 @@ impl App {
         match self.rhythm.tab {
             Tab::Tracks => {}
             Tab::Popular => return self.popular(ui, p),
+            Tab::Top => return self.top_page(ui, p),
             Tab::Maps => return self.maps_page(ui, p),
             Tab::Skins => return self.skins_page(ui, p),
         }
@@ -546,6 +550,10 @@ impl App {
                     let mut tried = false;
                     for (kit, name) in [
                         (Kit::Keys, tr(l, "Keyboard", "Клавиатура")),
+                        (Kit::Red, tr(l, "Red switches", "Красные свитчи")),
+                        (Kit::Blue, tr(l, "Blue switches", "Синие свитчи")),
+                        (Kit::Brown, tr(l, "Brown switches", "Коричневые свитчи")),
+                        (Kit::Black, tr(l, "Black switches", "Чёрные свитчи")),
                         (Kit::Soft, tr(l, "Soft drum", "Мягкий бас")),
                         (Kit::Wood, tr(l, "Wood", "Дерево")),
                     ] {
@@ -744,22 +752,14 @@ impl App {
         if !full {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
-        self.discord.round(Some(ghoulcloud::presence::Round {
-            title: t.title.clone(),
-            artist: self.artist(t).to_owned(),
-            cover_url: t.cover_url.clone(),
-            link: match &t.source {
-                Source::SoundCloud(url) => Some(url.clone()),
-                _ => None,
-            },
-            started_ms: unix_ms(),
-            rank: None,
-        }));
+        let since = unix_ms();
+        self.tell_round(t, since);
         self.game = Some(Box::new(Game {
             shade: self
                 .shade(&round, chart, level)
                 .filter(|_| mode == Mode::Play),
             run: Run::default(),
+            since,
             mode,
             stage: Stage::Run,
             chart,
@@ -784,6 +784,20 @@ impl App {
             record: false,
             was_full: full,
             dress: self.dress(ctx),
+        }));
+    }
+    /// The card on Discord while the game is open.
+    pub(super) fn tell_round(&self, t: &Track, since: u64) {
+        self.discord.round(Some(ghoulcloud::presence::Round {
+            title: t.title.clone(),
+            artist: self.artist(t).to_owned(),
+            cover_url: t.cover_url.clone(),
+            link: match &t.source {
+                Source::SoundCloud(url) => Some(url.clone()),
+                _ => None,
+            },
+            started_ms: since,
+            rank: self.club.rank.as_ref().map(|r| r.line()),
         }));
     }
     fn leave_game(&mut self, ctx: &egui::Context) {
@@ -972,6 +986,7 @@ impl App {
                 c.best[level] = c.best[level].max(g.round.score);
             }
             self.save_charts();
+            self.send_score(&g);
             let mut own = self.rivals(&g.round, g.chart, g.level).into_iter();
             let own = own.find(|x| x.by.is_empty()).map_or(0, |x| x.score);
             if g.round.score > own {
@@ -1010,7 +1025,7 @@ impl App {
                 }
                 continue;
             }
-            let (x, y) = field.back(t.at);
+            let (x, y) = ghost::snap(field.back(t.at));
             let hit = g.round.press(ms as i64, t.key, x, y);
             if hit.is_some() {
                 g.run.tap(ms as i64, t.key, (x, y));
@@ -1251,7 +1266,7 @@ impl App {
     ) -> bool {
         let l = self.state.lang;
         let mut leave = false;
-        let r = Rect::from_center_size(view.center(), vec2(640., 286.));
+        let r = Rect::from_center_size(view.center(), vec2(640., 310.));
         surface(ui.painter(), r, p, Surface::Slab);
         let mark = Rect::from_min_size(r.min + vec2(24., 30.), vec2(150., 130.));
         let rank = g.round.rank();
@@ -1295,6 +1310,7 @@ impl App {
                 let ink = if ahead > 0 { p.accent } else { p.soft };
                 label(ui, format!("{who}: {}, {end}", s.score), 14.5, ink);
             }
+            self.gain_line(ui, p);
             let [a, b, c, d] = g.round.counts;
             let line = format!(
                 "{}: {a}  ·  {}: {b}  ·  {}: {c}  ·  {}: {d}",

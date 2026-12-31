@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.26.0 · 2026-12-31 · Places
+- Points for the rhythm game: pp for the best round of every rhythm, by how hard it is, how exact you are and how long your row is. Experience and a level for every round. A list of places that is new the moment a round ends, for everybody.
+- The server does not believe the app: it plays the round again from the presses. Automatic rhythms, maps of OSU and rhythms of others give pp, your own give experience only.
+- Others see your name. Your Discord name or your SoundCloud profile only when you choose it.
+- Discord shows the track, your pp and your place in the world while you play.
+- Four more sets of hit sounds: red, blue, brown and black switches.
+
 ## 0.25.0 · 2026-12-31 · Maps
 - Maps of OSU on this PC are found by themselves and offered for the track they belong to, by name, length and tempo. Or choose any map by hand. The start is moved to where the sound fits, and can be shifted by hand. Archives (.osz) can be dropped on the window, only the text of the maps is kept. Sliders are circles, a long one has another where it ends, spinners are left out.
 - The popular list can be searched by track and artist, filtered by genre, and sorted by plays, date, marks, difficulty and number of rhythms.

@@ -191,6 +191,11 @@ pub enum Kit {
     /// A soft low drum.
     Soft,
     Wood,
+    /// Switches: smooth, clicking, with a bump, heavy and deep.
+    Red,
+    Blue,
+    Brown,
+    Black,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Level {
@@ -1013,7 +1018,7 @@ pub fn knock(rate: u32, grade: u8, kit: Kit, key: u16) -> Vec<f32> {
     let tone = 2f32.powf([0., 3., -2., 5., 7., -4., 2.][key as usize % 7] / 12.);
     let mut dice = Dice(key as u64 * 7919 + 77);
     let ring = |hz: f32, fall: f32, t: f32| (TAU * hz * t).sin() * (-t * fall).exp();
-    let seconds = [0.13, 0.17, 0.09][kit as usize];
+    let seconds = [0.13, 0.17, 0.09, 0.14, 0.15, 0.14, 0.16][kit as usize];
     let n = (rate as f32 * seconds) as usize;
     (0..n)
         .map(|i| {
@@ -1036,6 +1041,38 @@ pub fn knock(rate: u32, grade: u8, kit: Kit, key: u16) -> Vec<f32> {
                     // A great hit gets the drum under it.
                     let drum = if grade == 0 { boom(t, tone) * 0.55 } else { 0. };
                     (down + up) * [1., 0.95, 0.8][grade] + drum
+                }
+                Kit::Red | Kit::Blue | Kit::Brown | Kit::Black => {
+                    // The tick of the leaf, the stem on the plate, the body of the case, the way back up.
+                    let (tick, plate, body, deep, back) = match kit {
+                        Kit::Blue => (0.95, 0.5, 0.35, 330., 0.55),
+                        Kit::Brown => (0.28, 0.45, 0.6, 270., 0.22),
+                        Kit::Red => (0., 0.38, 0.75, 235., 0.16),
+                        _ => (0., 0.16, 1., 165., 0.08),
+                    };
+                    let hiss = dice.roll() * 2. - 1.;
+                    let small = tone.powf(0.5);
+                    // A click comes before the key is all the way down.
+                    let u = t - if tick > 0.5 { 0.011 } else { 0.004 };
+                    let click =
+                        tick * (hiss * 0.4 + ring(4200. * small, 60., t)) * (-t * 700.).exp();
+                    let down = if u > 0. {
+                        plate * (hiss * (-u * 800.).exp() * 0.6 + ring(1500. * small, 260., u))
+                            + body
+                                * (ring(deep * small, 62., u)
+                                    + ring(deep * 2.4 * small, 130., u) * 0.45)
+                    } else {
+                        0.
+                    };
+                    let w = t - 0.07;
+                    let up = if w > 0. {
+                        back * (hiss * (-w * 1100.).exp() * 0.5
+                            + ring(2600. * small, 420., w) * 0.6)
+                    } else {
+                        0.
+                    };
+                    let drum = if grade == 0 { boom(t, small) * 0.3 } else { 0. };
+                    (click + down * 0.85 + up) * [1., 0.95, 0.8][grade] + drum
                 }
                 Kit::Soft => boom(t, tone) * [1., 0.85, 0.65][grade],
                 Kit::Wood => {
@@ -1303,7 +1340,15 @@ mod tests {
     }
     #[test]
     fn a_knock_is_short_and_not_loud() {
-        for kit in [Kit::Keys, Kit::Soft, Kit::Wood] {
+        for kit in [
+            Kit::Keys,
+            Kit::Soft,
+            Kit::Wood,
+            Kit::Red,
+            Kit::Blue,
+            Kit::Brown,
+            Kit::Black,
+        ] {
             for (g, key) in [(0, 90), (1, 88), (2, 1), (3, 2)] {
                 let k = knock(44_100, g, kit, key);
                 assert!(k.len() < 8000 && k[0].abs() < 0.01);

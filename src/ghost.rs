@@ -48,6 +48,10 @@ pub struct Run {
 fn fine(v: f32) -> i32 {
     (v * FINE).round().clamp(-30_000., 30_000.) as i32
 }
+/// A press as it is kept. The round is judged by the same, so that it can be played again exactly.
+pub fn snap((x, y): (f32, f32)) -> (f32, f32) {
+    (fine(x) as f32 / FINE, fine(y) as f32 / FINE)
+}
 /// Small steps take one byte, whatever the numbers are.
 pub(crate) fn pack<const N: usize>(rows: &[[i32; N]]) -> String {
     let mut out = vec![];
@@ -113,6 +117,13 @@ impl Run {
         if self.path.last().is_none_or(|l| ms as i32 > l[0]) {
             self.path.push([ms as i32, fine(x), fine(y)]);
         }
+    }
+    /// Circles and presses for the server, which plays the round again.
+    pub fn sent(&self, round: &Round) -> (String, String) {
+        let place = |v: f32| (v * 1024.).round() as i32;
+        let row = |c: &Circle| [c.ms as i32, place(c.x), place(c.y), c.keys as i32];
+        let circles: Vec<[i32; 4]> = round.circles.iter().map(row).collect();
+        (pack(&circles), pack(&self.taps))
     }
     pub fn ghost(&self, chart: u64, level: Level, round: &Round) -> Ghost {
         Ghost {

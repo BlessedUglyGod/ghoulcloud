@@ -496,6 +496,63 @@ test('club: rhythms, marks and comments', async (t) => {
   assert.ok(!/"(map|hits|vote|say|song):/.test(s.file()));
   assert.equal((await b('songs')).songs.length, 0);
 });
+const packed = (list) => {
+  const out = [];
+  let last = [];
+  for (const row of list) {
+    row.forEach((v, i) => {
+      const d = v - (last[i] ?? 0);
+      let z = (d << 1 ^ d >> 31) >>> 0;
+      for (; z > 127; z >>>= 7) out.push(z & 127 | 128);
+      out.push(z);
+    });
+    last = row;
+  }
+  return btoa(String.fromCharCode(...out));
+};
+test('club: points and places', async (t) => {
+  const { s, bob } = await pair(t);
+  const code = await s.invite(2);
+  const ann = (await s.signIn('ann', code)).session;
+  const say = (who, name) => (op, more) => s.call('POST', '/v1/club', { op, name, urn: `soundcloud:users:${name}`, ...more }, who);
+  const [a, b] = [say(ann, 'ann'), say(bob, 'bob')];
+  const circles = Array.from({ length: 80 }, (_, i) => [1000 + i * 400, (100 + i % 5 * 50) * 1024, (125 + i % 3 * 37) * 1024, 1]);
+  const played = (slip, skip) => packed(circles.filter((_, i) => i % 10 >= skip).map(([ms, x, y], i) => [ms + slip, 88 + i % 2 * 2, x / 128 + 9, y / 128]));
+  const round = { circles: packed(circles), taps: played(5, 0), radius: 39, level: 1, maker: 'Auto', title: 'Night Bus', artist: 'Fixture' };
+  assert.equal((await a('talks')).rank, null);
+  const first = await a('score', round);
+  assert.deepEqual([first.gain.counted, first.rank.place, first.rank.plays, first.gain.plus], [true, 1, 1, first.rank.pp]);
+  assert.ok(first.gain.pp >= 5 && first.gain.pp < 90, String(first.gain.pp));
+  assert.equal(first.gain.score, circles.reduce((n, _, i) => n + 300 + Math.floor(300 * i / 25), 0));
+  assert.equal((await a('score', round)).status, 429, 'faster than the music');
+  // Worse play, other presses, the same song again.
+  const worse = await b('score', { ...round, taps: played(70, 1) });
+  assert.deepEqual([worse.rank.place, worse.rank.people], [2, 2]);
+  assert.ok(worse.gain.pp < first.gain.pp);
+  s.later(60_000);
+  const again = await a('score', { ...round, taps: played(70, 1) });
+  assert.deepEqual([again.gain.plus, again.rank.pp, again.rank.plays], [0, first.rank.pp, 2]);
+  // One's own shared rhythm gives no points, that of somebody else does. A map of OSU has a fingerprint.
+  s.later(60_000);
+  const hits = circles.map(([ms]) => [ms, 60, 1]);
+  const m = (await a('publish', { title: 'Day Tram', artist: 'Fixture', seconds: 60, maker: 'Own', bpm: 0, hits })).map;
+  assert.equal((await a('score', { ...round, map: m.id, maker: 'Own' })).gain.counted, false);
+  assert.equal((await b('score', { ...round, map: m.id, maker: 'Own' })).gain.counted, true);
+  s.later(60_000);
+  assert.equal((await a('score', { ...round, osu: 70, shift: 0 })).gain.counted, true);
+  assert.equal((await b('score', { ...round, osu: 70, shift: 10 })).gain.counted, false);
+  s.later(60_000);
+  for (const wrong of [{ circles: '%%' }, { circles: packed(circles.slice().reverse()) }, { taps: 7 }, { radius: 600 }, { level: 9 }]) assert.equal((await a('score', { ...round, ...wrong })).status, 400);
+  // The list shows a name until its owner chooses more.
+  let top = await b('top');
+  assert.deepEqual(top.top.map((x) => [x.place, x.with.urn, x.discord]), [[1, null, ''], [2, null, '']]);
+  assert.equal((await b('profile', { show: 'discord', discord: 'no spaces here' })).status, 400);
+  await b('profile', { show: 'discord', discord: '@bob.by' });
+  top = await a('profile', { show: 'soundcloud' });
+  assert.deepEqual(top.top.map((x) => [x.with.urn, x.discord]).sort(), [['soundcloud:users:ann', ''], [null, 'bob.by']].sort());
+  assert.equal((await a('talks')).rank.place, (top.top.find((x) => x.mine)).place);
+  assert.ok(!s.file().includes('bob.by'));
+});
 test('club: a rhythm takes little room', async () => {
   const { pack, unpack } = await import('./club.mjs');
   const hits = Array.from({ length: 600 }, (_, i) => [i * 331 + i % 7, i % 101, i % 8 + 1]);

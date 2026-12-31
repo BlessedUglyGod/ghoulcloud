@@ -822,6 +822,49 @@ fn game_skins(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.state.game.skins, ["", "", "", ""]);
 }
+/// The list of places: others see a name until one chooses more.
+fn places(d: &mut Desk) {
+    use serde_json::json;
+    let l = d.app.state.lang;
+    sign_in(&mut d.app);
+    d.app.account = Some(api::Session {
+        by_server: true,
+        ..Default::default()
+    });
+    let top = json!({
+        "rank": { "pp": 123, "place": 2, "plays": 5, "level": 4, "people": 2 }, "show": "name", "discord": "",
+        "top": [
+            { "place": 1, "pp": 200, "level": 5, "plays": 9, "with": { "id": "a", "name": "Ann" }, "discord": "ann.a" },
+            { "place": 2, "pp": 123, "level": 4, "plays": 5, "with": { "id": "b", "name": "Me" }, "mine": true },
+        ],
+    });
+    d.app
+        .club
+        .raw
+        .insert("top".into(), top.to_string().into_bytes());
+    d.key(Key::Num6);
+    d.settle();
+    press(d, "Top", "Топ");
+    assert_eq!(
+        d.app.club.rank.as_ref().unwrap().line(),
+        "123pp · #2 worldwide"
+    );
+    assert!(!d.names_with("#1  Ann").is_empty() && !d.names_with("Discord: ann.a").is_empty());
+    press(d, "Discord", "Discord");
+    assert!(!last(d).contains("profile"), "a name is needed first");
+    d.tap(
+        d.named(tr(l, "Your name on Discord", "Твой ник в Discord"))
+            .center(),
+    );
+    d.settle();
+    d.tick(0.05, vec![Input::Text("me.me".into())]);
+    press(d, "Discord", "Discord");
+    let sent = log(d).into_iter().rfind(|x| x.contains("profile")).unwrap();
+    assert!(
+        sent.contains(r#""discord":"me.me""#) && sent.contains(r#""show":"discord""#),
+        "{sent}"
+    );
+}
 /// A map of OSU for a file: chosen by hand, shifted, played on its own level, shared by its name.
 fn osu_maps(d: &mut Desk) {
     use ghoulcloud::osu::Head;
@@ -1735,6 +1778,7 @@ pub(super) fn run() {
             cloud_rhythm(&mut new());
             game_skins(&mut new());
             osu_maps(&mut new());
+            places(&mut new());
             shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());

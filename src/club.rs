@@ -114,10 +114,51 @@ pub struct Letters {
     pub blocked: bool,
     pub lines: Vec<Line>,
 }
+/// Points and the place among everybody.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Rank {
+    pub pp: u32,
+    pub place: u32,
+    pub plays: u32,
+    pub level: u32,
+    pub people: u32,
+}
+impl Rank {
+    /// The same in every language, as players write it.
+    pub fn line(&self) -> String {
+        format!("{}pp · #{} worldwide", self.pp, self.place)
+    }
+}
+/// What the last round brought.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Gain {
+    pub score: u32,
+    pub pp: u32,
+    pub plus: i32,
+    pub counted: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    pub place: u32,
+    pub pp: u32,
+    pub level: u32,
+    pub plays: u32,
+    pub mine: bool,
+    pub with: Person,
+    pub discord: String,
+}
 /// Everything an answer may carry. What was not asked for is empty.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Answer {
+    pub rank: Option<Rank>,
+    pub gain: Option<Gain>,
+    pub top: Vec<Place>,
+    pub show: String,
+    pub discord: String,
     pub ghost: String,
     pub genres: Vec<String>,
     pub more: bool,

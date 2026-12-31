@@ -1,6 +1,7 @@
 // What listeners make and say: rhythms for the game, marks and comments on them, stickers, messages.
 // No music is here and nothing from SoundCloud: a rhythm is a list of moments. Every row is sealed.
 import { Stop } from './core.mjs';
+import { judge, kept, levelOf, points, total } from './judge.mjs';
 
 const MAPS = 60; // of one person
 const HITS = 6000;
@@ -73,7 +74,7 @@ export function club(o) {
     const id = await pid(user);
     const old = await get(`who:${id}`);
     const urn = /^soundcloud:users:\w{1,40}$/.test(b.urn ?? '') && await (await o.box).alias(b.urn) === user ? b.urn : null;
-    const next = { user, name: line(b.name, 60) || old?.name || '?', urn: urn ?? old?.urn ?? null };
+    const next = { ...old, user, name: line(b.name, 60) || old?.name || '?', urn: urn ?? old?.urn ?? null };
     if (!old || old.name !== next.name || old.urn !== next.urn) await put(`who:${id}`, next);
     if (next.urn && old?.urn !== next.urn) await put(await door(next.urn), id);
     return { id, ...next };
@@ -125,6 +126,16 @@ export function club(o) {
       list.delete(m.song);
       await store.delete(name);
     }
+  }
+  /** Everybody's points, kept in memory like the songs: a new place is known at once. */
+  let board = null;
+  const ranks = async () => (board ??= new Map((await all('rank:')).map(([, { best, ...r }]) => [r.id, r])));
+  async function rankOf(id) {
+    const list = await ranks();
+    const r = list.get(id);
+    if (!r) return null;
+    const place = 1 + [...list.values()].filter((x) => x.pp > r.pp).length;
+    return { pp: Math.round(r.pp), place, plays: r.plays, level: levelOf(r.xp), people: list.size };
   }
   const shut = async () => (await store.get('off') ?? []).includes('rhythm');  async function sticker(png) {
     // PNG or JPEG by their first letters. The app decodes it with limits of its own.
@@ -328,7 +339,78 @@ export function club(o) {
     async talks(user, b, id) {
       const rows = (await all(`talk:${id}:`)).map(([, t]) => t).sort((a, x) => x.at - a.at);
       const hide = await blocked(id);
-      return { off: await store.get('off') ?? [], talks: await Promise.all(rows.map(async (t) => ({ ...t, with: await face(t.with), blocked: hide.includes(t.with) }))) };
+      return { off: await store.get('off') ?? [], rank: await rankOf(id), talks: await Promise.all(rows.map(async (t) => ({ ...t, with: await face(t.with), blocked: hide.includes(t.with) }))) };
+    },
+    /** A round is over. It is played again here from its presses, what the app says it scored is not asked. */
+    async score(user, b, id) {
+      limit(`score ${user}`, 6);
+      if (b.cloud && await shut()) throw new Stop(403, 'switched_off');
+      const r = typeof b.circles === 'string' && typeof b.taps === 'string' && num(b.level, 3) ? judge(b.circles, b.taps, b.radius) : null;
+      if (!r) throw bad();
+      const row = await get(`rank:${id}`) ?? { id, pp: 0, xp: 0, plays: 0, at: 0, best: [] };
+      // Nobody plays faster than the music.
+      if (now() - row.at < r.last * 0.7) throw new Stop(429, 'slow_down', 30);
+      const times = r.circles.map((c) => c.ms);
+      // What it was played on, and whether it can count. Rhythms of one's own give experience only.
+      let key = null;
+      const m = b.map ? await get(`map:${isId(b.map) ? b.map : '-'}`) : null;
+      const osu = m?.osu?.map ?? b.osu;
+      if (num(osu, 4_000_000_000) && osu > 0) {
+        // The first one to play a map leaves its fingerprint, not the map. The others have to have the same.
+        if (!Number.isInteger(b.shift ?? 0)) throw bad();
+        const mine = (await hash(JSON.stringify([b.radius, r.circles.map((c) => [c.ms - (b.shift ?? 0), c.x, c.y])]))).slice(0, 22);
+        const known = await get(`beat:${osu}`);
+        if (!known) await put(`beat:${osu}`, mine);
+        if (!known || known === mine) key = `osu:${osu}`;
+      } else if (m) {
+        const same = kept(unpack(await get(`hits:${m.id}`)), b.level).map((h) => h[0]);
+        if (same.length === times.length && same.every((t, i) => t === times[i]) && (m.by !== id || m.maker !== 'Own')) key = `${m.id}:${b.level}`;
+      } else if (['Auto', 'Tempo', 'Theirs'].includes(b.maker)) {
+        const gap = [520, 300, 170, 85][b.level];
+        if (times.every((t, i) => !i || t - times[i - 1] >= gap)) key = `${await songOf(b)}:${b.level}`;
+      }
+      const pp = key ? points(r) : 0;
+      const old = row.best.find((x) => x.k === key);
+      const before = row.pp;
+      if (key && pp > (old?.pp ?? 0)) {
+        const one = { k: key, pp, title: line(b.title, 120), stars: Math.round(r.stars * 2) / 2, accuracy: r.accuracy, level: b.level };
+        row.best = [...row.best.filter((x) => x.k !== key), one].sort((a, x) => x.pp - a.pp).slice(0, 100);
+      }
+      row.pp = total(row.best);
+      row.xp += r.counts[0] * 3 + r.counts[1] * 2 + r.counts[2];
+      row.plays++;
+      row.at = now();
+      await put(`rank:${id}`, row);
+      const { best, ...light } = row;
+      (await ranks()).set(id, light);
+      return { rank: await rankOf(id), gain: { score: r.score, pp: Math.round(pp), plus: Math.round(row.pp) - Math.round(before), counted: !!key } };
+    },
+    /** Everybody who has points. A profile is shown only by those who chose it. */
+    async top(user, b, id) {
+      if (!num(b.from ?? 0, 100_000)) throw bad();
+      const rows = [...(await ranks()).values()].sort((a, x) => x.pp - a.pp || x.xp - a.xp);
+      const from = b.from ?? 0;
+      let place = 0;
+      const placed = rows.map((r, i) => ({ r, place: place = i && rows[i - 1].pp === r.pp ? place : i + 1 }));
+      const own = await get(`who:${id}`);
+      return {
+        rank: await rankOf(id), show: own?.show ?? 'name', discord: own?.discord ?? '', more: rows.length > from + 50,
+        top: await Promise.all(placed.slice(from, from + 50).map(async ({ r, place }) => {
+          const w = await get(`who:${r.id}`);
+          return {
+            place, pp: Math.round(r.pp), level: levelOf(r.xp), plays: r.plays, mine: r.id === id,
+            with: { id: r.id, name: w?.name ?? '?', urn: w?.show === 'soundcloud' ? w.urn : null },
+            discord: w?.show === 'discord' ? w.discord : '',
+          };
+        })),
+      };
+    },
+    async profile(user, b, id) {
+      const discord = line(b.discord, 40).replace(/^@/, '');
+      if (!['name', 'soundcloud', 'discord'].includes(b.show) || b.show === 'discord' && !/^[\w.]{2,32}$/.test(discord)) throw bad();
+      const own = await get(`who:${id}`);
+      await put(`who:${id}`, { ...own, show: b.show, discord: discord || own.discord || '' });
+      return ops.top(user, {}, id);
     },
     /** The owner shuts a part of the app for everybody, without a new version of it. */
     async switch(user, b) {
@@ -444,8 +526,9 @@ export function club(o) {
     for (const p of [`talk:${id}:`]) for (const [k] of await store.list({ prefix: p })) await store.delete(k);
     const urn = (await get(`who:${id}`))?.urn;
     if (urn) await store.delete(await door(urn));
-    for (const k of [`who:${id}`, `block:${id}`, `own:${id}`]) await store.delete(k);
+    for (const k of [`who:${id}`, `block:${id}`, `own:${id}`, `rank:${id}`]) await store.delete(k);
     unread.delete(user);
+    board?.delete(id);
   };
   /** Stickers nobody has sent or looked at for half a year. Asked when someone signs in. */
   let swept = -Infinity;
