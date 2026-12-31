@@ -1,6 +1,7 @@
 //! The rhythm game: its tab, the round on the whole window, recording a rhythm of one's own.
 //! The rules are in rhythm.rs, the exact moments of the keys come from fingers.rs.
 use super::*;
+use dress::{Drawn, Dress, Look, SOUNDS};
 use egui::{pos2, vec2, Align2, Painter, Shape};
 use fingers::{Fingers, Tap};
 use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Kit, Level, Maker, Round, HIGH, WIDE};
@@ -57,6 +58,14 @@ pub(super) struct Game {
     rate: (f64, String),
     record: bool,
     was_full: bool,
+    dress: Dress,
+}
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Tab {
+    #[default]
+    Tracks,
+    Popular,
+    Skins,
 }
 /// What the tab shows.
 #[derive(Default)]
@@ -70,7 +79,7 @@ pub(super) struct Rhythm {
     pub busy: Option<String>,
     pub trouble: String,
     drop: Option<u64>,
-    popular: bool,
+    tab: Tab,
     /// The track of SoundCloud that was sent here from its menu.
     guest: Option<Track>,
 }
@@ -223,17 +232,20 @@ impl App {
         );
         label(ui, text, 14., p.soft);
         ui.horizontal(|ui| {
-            let popular = self.rhythm.popular;
-            if button(ui, tr(l, "My tracks", "Мои треки"), p, !popular).clicked() {
-                self.rhythm.popular = false;
-            }
-            if button(ui, tr(l, "Popular", "Популярное"), p, popular).clicked() {
-                self.rhythm.popular = true;
+            for (tab, name) in [
+                (Tab::Tracks, tr(l, "My tracks", "Мои треки")),
+                (Tab::Popular, tr(l, "Popular", "Популярное")),
+                (Tab::Skins, tr(l, "Skins", "Скины")),
+            ] {
+                if button(ui, name, p, self.rhythm.tab == tab).clicked() {
+                    self.rhythm.tab = tab;
+                }
             }
         });
-        if self.rhythm.popular {
-            self.popular(ui, p);
-            return;
+        match self.rhythm.tab {
+            Tab::Tracks => {}
+            Tab::Popular => return self.popular(ui, p),
+            Tab::Skins => return self.skins_page(ui, p),
         }
         let mut rows: Vec<Track> = vec![];
         // Tracks of SoundCloud: the one that was just sent here, and those that have a rhythm.
@@ -323,6 +335,10 @@ impl App {
     pub(super) fn cloud_game(&self) -> bool {
         !self.club.off.iter().any(|x| x == "rhythm")
     }
+    pub(super) fn show_skins(&mut self) {
+        self.rhythm.tab = Tab::Skins;
+        self.jump(Page::Rhythm);
+    }
     pub(super) fn rhythm_pick(&mut self, chart: u64) {
         self.rhythm.chart = Some(chart);
     }
@@ -331,7 +347,7 @@ impl App {
         self.load_charts();
         self.rhythm.pick = Some(t.id.clone());
         self.rhythm.chart = None;
-        self.rhythm.popular = false;
+        self.rhythm.tab = Tab::Tracks;
         self.rhythm.trouble.clear();
         if cloud(t) {
             self.rhythm.guest = Some(t.clone());
@@ -530,7 +546,7 @@ impl App {
                     }
                     if tried {
                         self.save();
-                        self.knock(0, 90);
+                        self.knock(None, 0, 90);
                     }
                 }
             });
@@ -557,9 +573,19 @@ impl App {
             self.start_game(ui.ctx(), t, mode, chart);
         }
     }
-    fn knock(&self, grade: u8, key: u16) {
+    pub(super) fn knock(&self, look: Option<&Look>, grade: u8, key: u16) {
         let s = &self.state.game;
-        self.engine.knock(grade, s.kit, key, s.loud);
+        let own = look.and_then(|k| {
+            if grade == 3 {
+                k.miss.clone()
+            } else {
+                k.hit.clone()
+            }
+        });
+        match own {
+            Some(sound) => self.engine.sound(sound, s.loud),
+            None => self.engine.knock(grade, s.kit, key, s.loud),
+        }
     }
     /// On the deck from its start. A stream is fetched now, so that it can start on time.
     fn lay_on(&self, t: &Track) {
@@ -613,6 +639,7 @@ impl App {
             rate: (0., String::new()),
             record: false,
             was_full: full,
+            dress: self.dress(ctx),
         }));
     }
     fn leave_game(&mut self, ctx: &egui::Context) {
@@ -755,6 +782,9 @@ impl App {
                     _ => self.draw_recording(&paint, view, &g, now, p),
                 }
                 self.draw_counters(&paint, view, &g, now, p);
+                if g.stage == Stage::Run {
+                    dress::cursor(ctx, &paint, &g.dress, view);
+                }
                 match g.stage {
                     Stage::Run => {}
                     Stage::Pause => leave |= self.pause_card(ui, view, &mut g, now, p),
@@ -763,7 +793,7 @@ impl App {
             });
         if self.state.game.sounds {
             for (grade, key) in knocks {
-                self.knock(grade, key);
+                self.knock(g.dress[SOUNDS].as_deref(), grade, key);
             }
         }
         if g.mode == Mode::Tempo && g.taps.len() >= TAPS && g.stage == Stage::Run {
@@ -1166,6 +1196,11 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
         let e = s + (e - s) * k;
         paint.line_segment([s, e], Stroke::new(3_f32, alpha(p.soft, (170. * k) as u8)));
     }
+    // Phrases before the first circle on the field, for the colors of a skin.
+    let phrases = |i: usize| {
+        let all = g.round.circles[..=i].iter();
+        all.filter(|c| c.number == 1).count().saturating_sub(1)
+    };
     // The next one lies on top.
     for (i, c) in seen.iter().rev() {
         if g.round.done[*i].is_some() {
@@ -1174,7 +1209,16 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
         let (at, k) = (field.at(c), light(c));
         let left = ((c.ms as f64 - g.ms) / approach).clamp(0., 1.) as f32;
         let body = Rect::from_center_size(at, Vec2::splat(radius * 2.));
-        if lens::ready() {
+        let drawn = Drawn {
+            at,
+            radius,
+            light: k,
+            number: c.number,
+            phrase: phrases(*i),
+        };
+        let dressed = dress::circle(paint, &g.dress, &drawn, p);
+        if dressed {
+        } else if lens::ready() {
             let glass = Glass {
                 radius,
                 tint: p.accent,
@@ -1195,19 +1239,23 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
             let edge = Stroke::new(3_f32, alpha(p.text, (235. * k) as u8));
             paint.circle_stroke(at, radius - 1.5, edge);
         }
-        let ink = alpha(p.on, (255. * k) as u8);
+        let ink = if dressed { C::WHITE } else { p.on };
+        let ink = alpha(ink, (255. * k) as u8);
         let r = Rect::from_center_size(at, vec2(radius * 1.8, radius * 1.1));
-        let number = c.number.to_string();
         let middle = Align2::CENTER_CENTER;
-        fit(paint, r, &number, radius * 0.85, 700, ink, middle);
+        if !dressed {
+            dress::number(paint, &g.dress, &drawn, ink);
+        }
         if c.keys > 1 {
             let r = r.translate(vec2(0., radius * 0.58));
             let text = format!("×{}", c.keys);
             fit(paint, r, &text, radius * 0.36, 700, ink, middle);
         }
         let ring = radius * (1. + 2.4 * left);
-        let color = alpha(p.accent, (220. * k) as u8);
-        paint.circle_stroke(at, ring, Stroke::new((1.6 * field.k).max(2.5), color));
+        if !dress::approach(paint, &g.dress, &drawn, ring, p) {
+            let color = alpha(p.accent, (220. * k) as u8);
+            paint.circle_stroke(at, ring, Stroke::new((1.6 * field.k).max(2.5), color));
+        }
     }
     for b in &g.bursts {
         let t = ((now - b.born) / 0.42) as f32;
@@ -1215,6 +1263,10 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
             continue;
         }
         let (c, fade) = (grade_color(b.grade, p), (1. - t).powi(2));
+        let shown = dress::burst(paint, &g.dress, b.at, radius, b.grade, t);
+        if shown && b.grade == Grade::Miss {
+            continue;
+        }
         if b.grade == Grade::Miss {
             let s = radius * 0.34;
             let pen = Stroke::new(5. * (1. - t * 0.5), alpha(c, (230. * fade) as u8));

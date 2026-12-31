@@ -704,6 +704,51 @@ fn cloud_rhythm(d: &mut Desk) {
         .names_with(tr(l, "Tap the tempo", "Настучать темп"))
         .is_empty());
 }
+/// Circles from one skin, sounds from another, and a skin without digits.
+fn game_skins(d: &mut Desk) {
+    let l = d.app.state.lang;
+    d.key(Key::Num6);
+    d.settle();
+    press(d, "Skins", "Скины");
+    press(d, "Add a skin (.osk)", "Добавить скин (.osk)");
+    assert_eq!(last(d), "pick a skin");
+    for (id, has) in [("one", [true, false, true, true]), ("two", [true; 4])] {
+        d.app.skins.list.push(dress::Entry {
+            id: id.into(),
+            name: format!("Skin {id}"),
+            author: "Fixture".into(),
+            has,
+            view: None,
+        });
+        let look = dress::Look {
+            pics: Default::default(),
+            ini: Default::default(),
+            hit: Some(Arc::new(player::Sound)),
+            miss: None,
+        };
+        d.app.skins.looks.insert(id.into(), Arc::new(look));
+    }
+    d.settle();
+    let all = tr(l, "Everything", "Всё");
+    d.tap(d.uv_of(all, 1).center());
+    d.settle();
+    assert_eq!(d.app.state.game.skins, ["one", "", "one", "one"]);
+    assert!(
+        log(d).iter().any(|x| x == "sound of a skin"),
+        "it is heard at once"
+    );
+    d.wheel(400.);
+    d.settle();
+    let digits = tr(l, "Digits", "Цифры");
+    d.tap(d.uv_of(digits, 1).center());
+    d.settle();
+    assert_eq!(d.app.state.game.skins, ["one", "two", "one", "one"]);
+    d.wheel(-400.);
+    d.settle();
+    d.tap(d.uv_of(all, 0).center());
+    d.settle();
+    assert_eq!(d.app.state.game.skins, ["", "", "", ""]);
+}
 /// Shared rhythms with marks and comments, stickers, messages. The server's answers are laid out here.
 fn shared_things(d: &mut Desk) {
     use serde_json::json;
@@ -1541,6 +1586,7 @@ pub(super) fn run() {
             cover_colors(&mut new());
             rhythm_game(&mut new());
             cloud_rhythm(&mut new());
+            game_skins(&mut new());
             shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());

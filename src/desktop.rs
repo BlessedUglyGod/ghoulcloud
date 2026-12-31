@@ -33,6 +33,8 @@ mod controls;
 mod desk;
 #[path = "desktop/discord.rs"]
 mod discord;
+#[path = "desktop/dress.rs"]
+mod dress;
 #[path = "desktop/fingers.rs"]
 mod fingers;
 #[path = "desktop/game.rs"]
@@ -80,6 +82,8 @@ mod settings;
 mod shell;
 #[path = "desktop/single_instance.rs"]
 mod single_instance;
+#[path = "desktop/skins.rs"]
+mod skins;
 #[path = "desktop/social.rs"]
 mod social;
 #[path = "desktop/station_page.rs"]

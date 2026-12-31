@@ -145,6 +145,13 @@ impl<'a> Desk<'a> {
             .unwrap_or_else(|| panic!("no control named {word:?}"))
             .1
     }
+    /// The one with this number of all controls with the same name, from the top.
+    pub fn uv_of(&self, name: &str, i: usize) -> Rect {
+        let same = self.names.iter().filter(|(n, _)| n == name);
+        let mut same: Vec<Rect> = same.map(|(_, r)| *r).collect();
+        same.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        same[i]
+    }
     pub fn names_with(&self, part: &str) -> Vec<&str> {
         let all = self.names.iter().map(|(n, _)| n.as_str());
         all.filter(|n| n.contains(part)).collect()

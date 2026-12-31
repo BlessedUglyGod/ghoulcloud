@@ -66,6 +66,11 @@ const UPDATES: bool = true;
 
 #[path = "../../../src/desktop/club_page.rs"]
 mod club_page;
+#[path = "../../../src/desktop/dress.rs"]
+mod dress;
+mod player {
+    pub struct Sound;
+}
 #[path = "../../../src/desktop/controls.rs"]
 mod controls;
 #[path = "../../../src/desktop/desk.rs"]
@@ -198,6 +203,9 @@ impl Engine {
     }
     fn knock(&self, grade: u8, _: ghoulcloud::rhythm::Kit, _: u16, _: u8) {
         self.did(format!("knock {grade}"));
+    }
+    fn sound(&self, _: Arc<player::Sound>, _: u8) {
+        self.did("sound of a skin");
     }
     fn prepare(&self, t: Track) {
         self.show(t);
@@ -356,6 +364,19 @@ impl App {
         self.engine.did(format!("delete {urn}"));
     }
     fn load_charts(&mut self) {}
+    fn list_skins(&mut self, _: &egui::Context) {}
+    fn take_skins(&mut self, from: Vec<PathBuf>) {
+        self.engine.did(format!("skins {}", from.len()));
+    }
+    fn pick_skin(&mut self) {
+        self.engine.did("pick a skin");
+    }
+    fn drop_skin(&mut self, id: &str) {
+        self.engine.did(format!("drop skin {id}"));
+    }
+    fn look_of(&mut self, id: &str, _: &egui::Context) -> Option<Arc<dress::Look>> {
+        self.skins.looks.get(id).cloned()
+    }
     fn take_rhythm(&mut self, _: &std::path::Path) {}
     fn save_charts(&mut self) {
         self.engine

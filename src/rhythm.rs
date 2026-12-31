@@ -134,6 +134,8 @@ pub struct Settings {
     pub loud: u8,
     /// Tracks of SoundCloud too. Nothing is on before the listener says so.
     pub cloud: bool,
+    /// Skins for the circles, the digits, the sounds and the cursor. Empty: our own.
+    pub skins: [String; 4],
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -144,6 +146,7 @@ impl Default for Settings {
             kit: Kit::Keys,
             loud: 60,
             cloud: false,
+            skins: Default::default(),
         }
     }
 }

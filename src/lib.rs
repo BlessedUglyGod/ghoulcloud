@@ -8,6 +8,7 @@ pub mod paint;
 pub mod presence;
 pub mod rhythm;
 pub mod service;
+pub mod skin;
 pub mod together;
 pub mod update;
 

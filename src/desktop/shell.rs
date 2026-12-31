@@ -388,6 +388,13 @@ impl eframe::App for App {
             for f in &rhythms {
                 self.take_rhythm(f);
             }
+            let (skins, music): (Vec<_>, Vec<_>) = music.into_iter().partition(|f| {
+                f.extension().is_some_and(|e| e == "osk") || f.join("skin.ini").is_file()
+            });
+            if !skins.is_empty() {
+                self.show_skins();
+                self.take_skins(skins);
+            }
             if !music.is_empty() {
                 self.import_paths(music);
             }

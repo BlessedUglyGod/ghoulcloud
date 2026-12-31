@@ -10,7 +10,7 @@ use std::io::Cursor;
 const HEAVY: usize = 37_000;
 const SIDE: u32 = 256;
 
-fn read(bytes: &[u8]) -> Option<RgbaImage> {
+pub(super) fn read(bytes: &[u8]) -> Option<RgbaImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -21,7 +21,7 @@ fn read(bytes: &[u8]) -> Option<RgbaImage> {
     reader.limits(limits);
     Some(reader.decode().ok()?.to_rgba8())
 }
-fn fitted(img: &RgbaImage, side: u32) -> RgbaImage {
+pub(super) fn fitted(img: &RgbaImage, side: u32) -> RgbaImage {
     let (w, h) = img.dimensions();
     let k = (side as f32 / w.max(h) as f32).min(1.);
     let size = |n: u32| ((n as f32 * k).round() as u32).max(1);
@@ -50,7 +50,7 @@ fn packed(img: &RgbaImage) -> Option<Vec<u8>> {
 fn id_of(bytes: &[u8]) -> String {
     ghoulcloud::oauth::pkce_challenge(&STANDARD.encode(bytes))[..22].to_owned()
 }
-fn color(img: &RgbaImage) -> egui::ColorImage {
+pub(super) fn color(img: &RgbaImage) -> egui::ColorImage {
     let (w, h) = img.dimensions();
     egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], img.as_raw())
 }

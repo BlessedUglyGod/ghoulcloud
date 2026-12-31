@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.23.0 · 2026-12-30 · Skins
+- Skins of OSU in the rhythm game. Drop an .osk file on the window, choose it, or take all skins of the OSU on this PC with one button.
+- Circles with their ring, colors and hit marks, digits, hit sounds and the cursor can each come from a different skin. What a skin lacks stays ours.
+- Skins stay on the PC and are not sent anywhere. Only the files the game needs are kept.
+
 ## 0.22.0 · 2026-12-30 · Any track
 - Rhythm (beta) in the three dots of a track of SoundCloud. The app makes a rhythm from the picture of its loudness and its tempo, or you tap the tempo or the whole rhythm. The sound itself is not read, changed or saved. SoundCloud has not approved this and it may be switched off. It is off until you turn it on, and these rhythms stay on your PC.
 - Three sets of hit sounds: a keyboard, a soft drum, wood. They have a volume of their own, and every key sounds a little different.
