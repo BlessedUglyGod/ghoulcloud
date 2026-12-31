@@ -13,7 +13,9 @@ const KEYS: [egui::Key; 8] = [
     egui::Key::Num7,
     egui::Key::Num8,
 ];
-const FIELDS: [&str; 17] = [
+const FIELDS: [&str; 19] = [
+    "osu-search",
+    "popular-search",
     "club-comment",
     "club-letter",
     "icon-letters",

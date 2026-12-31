@@ -8,7 +8,7 @@ const SAYS = 300; // under one rhythm
 const LINES = 200; // kept of one conversation
 const STICKER = 50_000; // letters of base64
 const GHOST = 100_000; // letters of a challenge
-const TOP = 100; // songs in the list of popular ones
+const PAGE = 40; // songs in one answer
 const DAY = 86_400_000;
 
 const text = (v, n) => (typeof v === 'string' ? v.replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, n) : '');
@@ -98,22 +98,35 @@ export function club(o) {
       count: m.count, made: m.made, plays: m.plays, says: m.says, by: await face(m.by),
       likes: m.likes, dislikes: m.dislikes, stars: m.marks ? m.stars / m.marks : 0, marks: m.marks,
       my: { like: own?.like ?? 0, stars: own?.stars ?? 0 }, mine: m.by === mine,
+      cloud: m.cloud ?? '', genre: m.genre ?? '', hard: m.hard ?? 0, osu: m.osu ?? null,
     };
   }
-  /** A song knows its rhythms, and one row holds the most played songs: nothing is searched through. */
+  /** Every song with its rhythms, kept in memory while the server is awake: that is what a search looks through. */
+  // shortcut: read whole when it wakes up, about 300 bytes a song. Split it by letters from 50 000 songs on.
+  let book = null;
+  const songs = async () => (book ??= new Map((await all('song:')).map(([, s]) => [s.song, s])));
   async function count(m, maps, plays) {
     const name = `song:${m.song}`;
-    const s = await get(name) ?? { song: m.song, title: m.title, artist: m.artist, seconds: m.seconds, plays: 0, ids: [] };
+    const list = await songs();
+    const s = list.get(m.song) ?? { song: m.song, title: m.title, artist: m.artist, seconds: m.seconds, plays: 0, ids: [] };
     if (maps) s.ids = maps > 0 ? [...s.ids, m.id] : s.ids.filter((x) => x !== m.id);
     s.plays = Math.max(0, s.plays + plays);
-    if (s.ids.length) await put(name, s);
-    else await store.delete(name);
-    const top = (await get('top') ?? []).filter((x) => x.song !== m.song);
-    const { ids, ...line } = s;
-    if (ids.length) top.push({ ...line, maps: ids.length });
-    await put('top', top.sort((a, x) => x.plays - a.plays || x.maps - a.maps).slice(0, TOP));
+    const own = (await Promise.all(s.ids.slice(-60).map((x) => get(`map:${x}`)))).filter(Boolean);
+    const sum = (f) => own.reduce((a, x) => a + (f(x) || 0), 0);
+    s.made = Math.max(0, ...own.map((x) => x.made));
+    s.hard = Math.max(0, ...own.map((x) => x.hard ?? 0));
+    s.genre = own.map((x) => x.genre).find(Boolean) ?? '';
+    [s.stars, s.marks, s.likes] = [sum((x) => x.stars), sum((x) => x.marks), sum((x) => x.likes)];
+    s.cloud = own.filter((x) => x.cloud).length;
+    if (s.ids.length) {
+      list.set(m.song, s);
+      await put(name, s);
+    } else {
+      list.delete(m.song);
+      await store.delete(name);
+    }
   }
-  async function sticker(png) {
+  const shut = async () => (await store.get('off') ?? []).includes('rhythm');  async function sticker(png) {
     // PNG or JPEG by their first letters. The app decodes it with limits of its own.
     if (typeof png !== 'string' || png.length > STICKER || !/^(iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]+=*$/.test(png)) throw bad();
     const id = (await hash(png)).slice(0, 22);
@@ -136,40 +149,77 @@ export function club(o) {
   const pair = (a, b) => [a, b].sort().join(':');
 
   const ops = {
-    /** Tracks people make rhythms for, the most played first. */
-    async songs() {
-      return { songs: await get('top') ?? [] };
+    /** Tracks people make rhythms for: by words, by genre, in the order that was asked for. */
+    async songs(user, b) {
+      const off = await shut();
+      const rate = (s) => (s.marks ? s.stars / s.marks * Math.min(s.marks, 5) / 5 : 0) + (s.likes ?? 0) / 100;
+      const by = { plays: (s) => s.plays, new: (s) => s.made ?? 0, rating: rate, hard: (s) => s.hard ?? 0, maps: (s) => s.ids.length }[b.sort ?? 'plays'];
+      if (!by || !num(b.from ?? 0, 100_000)) throw bad();
+      const want = plain(b.q).split(' ').filter(Boolean);
+      const genre = line(b.genre, 40).toLowerCase();
+      // With the part for SoundCloud switched off only rhythms for files are left.
+      const seen = [...(await songs()).values()].filter((s) => !off || s.ids.length > (s.cloud ?? 0));
+      const kinds = new Map();
+      for (const s of seen) if (s.genre) kinds.set(s.genre.toLowerCase(), (kinds.get(s.genre.toLowerCase()) ?? 0) + 1);
+      const rows = seen.filter((s) => (!genre || s.genre?.toLowerCase() === genre) && want.every((w) => plain(`${s.artist} ${s.title}`).includes(w)));
+      rows.sort((a, x) => by(x) - by(a) || x.plays - a.plays || (x.made ?? 0) - (a.made ?? 0));
+      const from = b.from ?? 0;
+      return {
+        more: rows.length > from + PAGE, genres: [...kinds].sort((a, x) => x[1] - a[1]).slice(0, 12).map(([g]) => g),
+        songs: rows.slice(from, from + PAGE).map(({ ids, stars, cloud, ...s }) => ({
+          ...s, maps: ids.length - (off ? cloud ?? 0 : 0), stars: s.marks ? stars / s.marks : 0,
+        })),
+      };
     },
     async maps(user, b, id) {
       const song = b.song ?? await songOf(b);
+      const off = await shut();
       const ids = isId(song) ? (await get(`song:${song}`))?.ids ?? [] : [];
       // shortcut: the last 60 of a song are shown, pages when a song has more.
-      const rows = (await Promise.all(ids.slice(-60).map((x) => get(`map:${x}`)))).filter((m) => m && Math.abs(m.seconds - (b.seconds ?? m.seconds)) <= 3);
+      const rows = (await Promise.all(ids.slice(-60).map((x) => get(`map:${x}`)))).filter((m) => m && !(off && m.cloud) && Math.abs(m.seconds - (b.seconds ?? m.seconds)) <= 3);
       const shown = await Promise.all(rows.map((m) => show(m, id)));
       const worth = (m) => m.likes - m.dislikes + m.stars * Math.min(m.marks, 5) / 5;
       return { maps: shown.sort((a, x) => worth(x) - worth(a) || x.plays - a.plays) };
     },
     async map(user, b, id) {
       const m = await mapOf(b.id);
-      return { map: await show(m, id), hits: unpack(await get(`hits:${m.id}`)) };
+      if (m.cloud && await shut()) throw new Stop(403, 'switched_off');
+      return { map: await show(m, id), hits: m.osu ? [] : unpack(await get(`hits:${m.id}`)) };
     },
     async publish(user, b, id) {
       const [title, artist] = [line(b.title, 200), line(b.artist, 120)];
       if (!title || !num(b.seconds, 7200) || !['Tempo', 'Own', 'Auto'].includes(b.maker)) throw bad();
-      if (!Array.isArray(b.hits) || b.hits.length < 4 || b.hits.length > HITS) throw bad();
+      // A map of OSU belongs to its author: here is only which one it is, never the map itself.
+      const o = b.osu ?? null;
+      const id32 = (v) => num(v, 4_000_000_000) && v > 0;
+      if (o && (!id32(o.set) || !id32(o.map) || !Number.isInteger(o.shift) || Math.abs(o.shift) > 60_000 || !num(b.count, HITS) || b.count < 4)) throw bad();
+      const osu = o && { set: o.set, map: o.map, shift: o.shift, creator: line(o.creator, 60), version: line(o.version, 80) };
+      const cloud = b.cloud ? /^\w{1,25}$/.exec(b.cloud)?.[0] : '';
+      if (cloud == null) throw bad();
+      if (cloud && await shut()) throw new Stop(403, 'switched_off');
+      if (osu) b.hits = [];
+      else if (!Array.isArray(b.hits) || b.hits.length < 4 || b.hits.length > HITS) throw bad();
       let last = -1;
       for (const h of b.hits) {
         if (!Array.isArray(h) || h.length !== 3 || !num(h[0], 7_200_000) || h[0] <= last || !num(h[1], 100) || !num(h[2], 8) || !h[2]) throw bad();
         last = h[0];
       }
       limit(`publish ${user}`, 6);
+      const song = await songOf(b);
+      // The same one again: the marks and plays stay together.
+      const same = osu ? `osu ${osu.map} ${b.seconds}` : (await hash(`${b.seconds} ${pack(b.hits)}`)).slice(0, 22);
+      for (const x of (await songs()).get(song)?.ids.slice(-60) ?? []) {
+        const there = await get(`map:${x}`);
+        if (there?.same === same && !!there.cloud === !!cloud) return { map: await show(there, id), known: true };
+      }
       const own = await get(`own:${id}`) ?? [];
       if (own.length >= MAPS) throw new Stop(409, 'club_full');
       const m = {
-        id: random(9), song: await songOf(b), title, artist, seconds: b.seconds, maker: b.maker,
-        bpm: Number.isFinite(b.bpm) ? Math.min(Math.max(b.bpm, 0), 999) : 0, count: b.hits.length, by: id, made: now(), plays: 0, says: 0, likes: 0, dislikes: 0, stars: 0, marks: 0,
+        id: random(9), song, same, title, artist, seconds: b.seconds, maker: b.maker,
+        bpm: Number.isFinite(b.bpm) ? Math.min(Math.max(b.bpm, 0), 999) : 0, count: osu ? b.count : b.hits.length, by: id,
+        cloud, osu, genre: line(b.genre, 40), hard: Number.isFinite(b.hard) ? Math.round(Math.min(Math.max(b.hard, 0), 10) * 2) / 2 : 0, made: now(), plays: 0, says: 0, likes: 0, dislikes: 0, stars: 0, marks: 0,
       };
-      await put(`hits:${m.id}`, pack(b.hits));
+      if (!osu) await put(`hits:${m.id}`, pack(b.hits));
       await put(`map:${m.id}`, m);
       await put(`own:${id}`, [...own, m.id]);
       await count(m, 1, 0);
@@ -213,6 +263,7 @@ export function club(o) {
       m.marks += !!v.stars - !!old.stars;
       await put(name, v);
       await put(`map:${m.id}`, m);
+      await count(m, 0, 0);
       return { map: await show(m, id) };
     },
     async says(user, b, id) {

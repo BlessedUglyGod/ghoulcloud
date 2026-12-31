@@ -64,6 +64,8 @@ mod api {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const UPDATES: bool = true;
 
+#[path = "../../../src/desktop/atlas.rs"]
+mod atlas;
 #[path = "../../../src/desktop/club_page.rs"]
 mod club_page;
 #[path = "../../../src/desktop/dress.rs"]
@@ -365,6 +367,24 @@ impl App {
         self.engine.did(format!("delete {urn}"));
     }
     fn load_charts(&mut self) {}
+    fn list_maps(&mut self) {}
+    fn maps_for(&mut self, _: &Track) {}
+    fn read_map(&self, r: &atlas::Row) -> Option<ghoulcloud::osu::Beat> {
+        ghoulcloud::osu::Beat::read(&r.path.to_string_lossy())
+    }
+    fn map_by_number(&self, _: u32) -> Option<ghoulcloud::rhythm::Chart> {
+        None
+    }
+    fn aligned(&self, _: &ghoulcloud::rhythm::Chart, _: &Track) -> i32 {
+        120
+    }
+    fn take_maps(&mut self, _: Vec<PathBuf>) {}
+    fn open_map_page(&mut self, set: u32) {
+        self.engine.did(format!("page of map {set}"));
+    }
+    fn fetch_cloud_map(&mut self, m: &ghoulcloud::club::Map, _: egui::Context) {
+        self.engine.did(format!("cloud map {}", m.cloud));
+    }
     fn keep_ghost(&mut self, g: ghoulcloud::ghost::Ghost) {
         self.rhythm
             .ghosts

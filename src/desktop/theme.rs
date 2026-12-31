@@ -85,7 +85,11 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 70] = [
+    const KNOWN: [(&str, &str); 71] = [
+        (
+            "This part is switched off for now",
+            "Эта часть сейчас отключена.",
+        ),
         ("This is not there any more", "Этого уже нет."),
         (
             "There is no room for more, delete something first",

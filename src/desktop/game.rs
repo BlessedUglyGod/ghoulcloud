@@ -68,6 +68,7 @@ enum Tab {
     #[default]
     Tracks,
     Popular,
+    Maps,
     Skins,
 }
 /// What the tab shows.
@@ -243,6 +244,7 @@ impl App {
             for (tab, name) in [
                 (Tab::Tracks, tr(l, "My tracks", "Мои треки")),
                 (Tab::Popular, tr(l, "Popular", "Популярное")),
+                (Tab::Maps, tr(l, "Maps of OSU", "Карты OSU")),
                 (Tab::Skins, tr(l, "Skins", "Скины")),
             ] {
                 if button(ui, name, p, self.rhythm.tab == tab).clicked() {
@@ -253,6 +255,7 @@ impl App {
         match self.rhythm.tab {
             Tab::Tracks => {}
             Tab::Popular => return self.popular(ui, p),
+            Tab::Maps => return self.maps_page(ui, p),
             Tab::Skins => return self.skins_page(ui, p),
         }
         let mut rows: Vec<Track> = vec![];
@@ -333,15 +336,17 @@ impl App {
                 self.rhythm.chart = None;
                 self.rhythm.trouble.clear();
                 self.listen_to(t);
-                if !cloud(t) {
-                    self.ask_maps_for(t);
-                }
+                self.ask_maps_for(t);
             }
         }
     }
     /// Tracks of SoundCloud are open for the game unless the owner of the server has closed it.
     pub(super) fn cloud_game(&self) -> bool {
         !self.club.off.iter().any(|x| x == "rhythm")
+    }
+    pub(super) fn show_maps(&mut self) {
+        self.rhythm.tab = Tab::Maps;
+        self.jump(Page::Rhythm);
     }
     pub(super) fn show_skins(&mut self) {
         self.rhythm.tab = Tab::Skins;
@@ -361,8 +366,8 @@ impl App {
             self.rhythm.guest = Some(t.clone());
         } else {
             self.listen_to(t);
-            self.ask_maps_for(t);
         }
+        self.ask_maps_for(t);
         if self.page != Page::Rhythm {
             self.back.push(self.page.clone());
             self.jump(Page::Rhythm);
@@ -378,9 +383,9 @@ impl App {
             .filter(|c| c.track == t.id && !c.hits.is_empty())
             .cloned()
             .collect();
-        let level = self.state.game.level;
         let chosen = all.iter().find(|c| Some(c.id) == self.rhythm.chart);
         let chosen = chosen.or(all.last()).cloned();
+        let level = self.level_for(chosen.as_ref());
         let busy = self.rhythm.busy.as_deref() == Some(&t.id);
         let mut start = None;
         panel(ui, p, |ui| {
@@ -388,8 +393,8 @@ impl App {
             if cloud(t) {
                 let text = tr(
                     l,
-                    "Beta. SoundCloud has not approved this, and it may be switched off. Your rhythms for its tracks stay on this PC unless you send them to a friend.",
-                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Твои ритмы под его треки остаются на этом ПК, пока сам не отправишь их другу.",
+                    "Beta. SoundCloud has not approved this, and it may be switched off. Others see your rhythm only when you share it.",
+                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Другие увидят твой ритм, только если ты им поделишься.",
                 );
                 label(ui, text, 12., p.soft);
                 if !self.state.game.cloud {
@@ -415,6 +420,10 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     for (i, x) in all.iter().enumerate() {
                         let name = match x.maker {
+                            _ if x.osu.is_some() => {
+                                let name = x.osu.as_ref().map_or("", |o| o.version.as_str());
+                                format!("OSU: {}", name.chars().take(28).collect::<String>())
+                            }
                             _ if !x.by.is_empty() => {
                                 format!("{}: {}", tr(l, "From", "От"), x.by)
                             }
@@ -432,13 +441,16 @@ impl App {
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
+                    if c.osu.is_some() {
+                        return self.osu_line(ui, p, c);
+                    }
                     for (v, n) in [
                         (Level::Easy, tr(l, "Easy", "Легко")),
                         (Level::Normal, tr(l, "Normal", "Нормально")),
                         (Level::Hard, tr(l, "Hard", "Сложно")),
                         (Level::Insane, tr(l, "Insane", "Жесть")),
                     ] {
-                        let stars = rhythm::stars(&rhythm::lay(&c.hits, v, c.id), v);
+                        let stars = rhythm::stars(&c.round(v));
                         if button(ui, format!("{n}  ★ {stars}"), p, v == level).clicked() {
                             self.state.game.level = v;
                             self.save();
@@ -456,6 +468,8 @@ impl App {
                 label(ui, about, 14., p.soft);
                 self.rivals_line(ui, p, c, t);
             }
+            self.maps_line(ui, p, t);
+            self.club_trouble(ui, p);
             ui.horizontal_wrapped(|ui| {
                 if let Some(c) = &chosen {
                     if button(ui, tr(l, "Play", "Играть"), p, true).clicked() {
@@ -486,17 +500,19 @@ impl App {
                         start = Some((Mode::Record, 0));
                     }
                 }
-                let fresh =
-                    |c: &&Chart| c.maker != Maker::Auto && c.shared.is_empty() && c.of.is_none();
+                let fresh = |c: &&Chart| {
+                    let named = c.osu.as_ref().is_none_or(|o| o.map > 0 && o.set > 0);
+                    c.maker != Maker::Auto && c.shared.is_empty() && named
+                };
                 if let Some(c) = chosen.as_ref().filter(fresh).filter(|_| self.in_club()) {
                     let name = tr(l, "Share", "Поделиться");
                     let hint = tr(
                         l,
-                        "Others who have this track will see the rhythm, without the music itself",
-                        "Ритм увидят все, у кого есть этот трек. Сама музыка никуда не уходит",
+                        "Everybody will see the rhythm among the popular ones, without the music itself. Of a map from OSU only its name, its author and a link are shown",
+                        "Ритм увидят все в популярных. Сама музыка никуда не уходит. Для карты из OSU там будут название, автор и ссылка",
                     );
                     if button(ui, name, p, false).on_hover_text(hint).clicked() {
-                        self.share_chart(&c.clone(), t.seconds.unwrap_or_default());
+                        self.share_chart(&c.clone(), t);
                     }
                 }
                 if let Some(c) = chosen
@@ -609,8 +625,8 @@ impl App {
         self.start_game(ctx, t, Mode::Play, chart);
     }
     /// Those who played these circles: the listener first, then friends by their points.
-    fn rivals(&self, circles: &[Circle], chart: u64, level: Level) -> Vec<&Ghost> {
-        let print = ghost::print(circles);
+    fn rivals(&self, round: &Round, chart: u64, level: Level) -> Vec<&Ghost> {
+        let print = ghost::print(&round.circles);
         let all = self.rhythm.ghosts.iter();
         let here = |g: &&Ghost| g.chart == chart && g.level == level && g.print == print;
         let mut all: Vec<&Ghost> = all.filter(here).collect();
@@ -622,15 +638,26 @@ impl App {
         let one = all.iter().find(|g| g.by == self.rhythm.rival);
         one.or(all.first()).copied()
     }
-    fn shade(&self, circles: &[Circle], chart: u64, level: Level) -> Option<Shade> {
+    fn level_for(&self, c: Option<&Chart>) -> Level {
+        let own = self.state.game.level;
+        c.and_then(|c| {
+            c.levels()
+                .iter()
+                .find(|l| **l == own)
+                .or(c.levels().first())
+        })
+        .copied()
+        .unwrap_or(own)
+    }
+    fn shade(&self, round: &Round, chart: u64, level: Level) -> Option<Shade> {
         let on = self.state.game.ghost;
-        let all = self.rivals(circles, chart, level);
-        Shade::new(self.rival(&all).filter(|_| on)?, circles)
+        let all = self.rivals(round, chart, level);
+        Shade::new(self.rival(&all).filter(|_| on)?, round)
     }
     fn rivals_line(&mut self, ui: &mut egui::Ui, p: Palette, c: &Chart, t: &Track) {
         let l = self.state.lang;
-        let level = self.state.game.level;
-        let circles = rhythm::lay(&c.hits, level, c.id);
+        let level = self.level_for(Some(c));
+        let circles = c.round(level);
         let all: Vec<Ghost> = self
             .rivals(&circles, c.id, level)
             .into_iter()
@@ -707,9 +734,10 @@ impl App {
             );
             return;
         }
-        let level = self.state.game.level;
-        let hits = self.rhythm.charts.iter().find(|c| c.id == chart);
-        let hits = hits.map(|c| c.hits.clone()).unwrap_or_default();
+        let on = self.rhythm.charts.iter().find(|c| c.id == chart);
+        let level = self.level_for(on);
+        let round = on.map(|c| c.round(level));
+        let round = round.unwrap_or_else(|| Round::new(vec![], level));
         self.engine.alone();
         self.lay_on(t);
         let (now, full) = ctx.input(|i| (i.time, i.viewport().fullscreen == Some(true)));
@@ -727,17 +755,16 @@ impl App {
             started_ms: unix_ms(),
             rank: None,
         }));
-        let circles = rhythm::lay(&hits, level, chart);
         self.game = Some(Box::new(Game {
             shade: self
-                .shade(&circles, chart, level)
+                .shade(&round, chart, level)
                 .filter(|_| mode == Mode::Play),
             run: Run::default(),
             mode,
             stage: Stage::Run,
             chart,
             level,
-            round: Round::new(circles, level),
+            round,
             lyrics: self
                 .words_of(t)
                 .map(|w| timed_lines(&w))
@@ -945,7 +972,7 @@ impl App {
                 c.best[level] = c.best[level].max(g.round.score);
             }
             self.save_charts();
-            let mut own = self.rivals(&g.round.circles, g.chart, g.level).into_iter();
+            let mut own = self.rivals(&g.round, g.chart, g.level).into_iter();
             let own = own.find(|x| x.by.is_empty()).map_or(0, |x| x.score);
             if g.round.score > own {
                 self.keep_ghost(g.run.ghost(g.chart, g.level, &g.round));
@@ -1203,7 +1230,7 @@ impl App {
     fn again(&mut self, g: &mut Game, now: f64, ctx: &egui::Context) {
         self.lay_on(&g.track);
         g.woke = now;
-        g.round = Round::new(std::mem::take(&mut g.round.circles), g.level);
+        g.round = g.round.fresh();
         g.stage = Stage::Run;
         (g.ms, g.last, g.started, g.record) = (-LEAD, now, false, false);
         g.keys.clear();
@@ -1211,7 +1238,7 @@ impl App {
         g.bursts.clear();
         g.run = Run::default();
         // The last round may have made a better one.
-        g.shade = self.shade(&g.round.circles, g.chart, g.level);
+        g.shade = self.shade(&g.round, g.chart, g.level);
         g.fingers.take(ctx);
     }
     fn result_card(
@@ -1354,8 +1381,8 @@ fn robot(g: &Game, field: Field, mut taps: Vec<Tap>) -> Vec<Tap> {
     taps
 }
 fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now: f64, p: Palette) {
-    let approach = g.level.approach() as f64;
-    let radius = g.level.radius() * field.k;
+    let approach = g.round.approach as f64;
+    let radius = g.round.radius * field.k;
     let seen: Vec<(usize, &Circle)> = g
         .round
         .circles

@@ -1,7 +1,7 @@
 //! Ghosts on the disk, and on their way to a friend and back.
 use super::*;
 use ghoulcloud::club;
-use ghoulcloud::ghost::{Challenge, Ghost};
+use ghoulcloud::ghost::{Challenge, Ghost, Refused};
 use ghoulcloud::rhythm::Maker;
 use std::path::Path;
 
@@ -58,6 +58,11 @@ impl App {
         // Where the file lies on this PC and what was scored on it is nobody's business.
         chart.track.clear();
         (chart.best, chart.played) = ([0; 4], 0);
+        // A map of OSU is only named: the friend has it from its author as well.
+        if let Some(o) = &mut chart.osu {
+            o.places.clear();
+            chart.hits.clear();
+        }
         let mut ghost = g.clone();
         let me = self.account_data.as_ref().map(|d| d.username.clone());
         ghost.by = me.unwrap_or_else(|| "NullCloud".into());
@@ -104,12 +109,31 @@ impl App {
         self.accept(&text.unwrap_or_default());
     }
     pub(super) fn accept(&mut self, text: &str) {
-        let Some(c) = Challenge::read(text) else {
-            self.say(
-                "This is not a ghost for NullCloud.",
-                "Это не призрак для NullCloud.",
-            );
-            return;
+        self.list_maps();
+        let c = match Challenge::read(text, |n| self.map_by_number(n)) {
+            Ok(c) => c,
+            Err(Refused::Osu(_)) if !self.atlas.ready => {
+                self.say(
+                    "Looking through your OSU maps. Try again in a few seconds.",
+                    "Смотрю твои карты OSU. Попробуй ещё раз через пару секунд.",
+                );
+                return;
+            }
+            Err(Refused::Osu(set)) => {
+                self.open_map_page(set);
+                self.say(
+                    "This is played on a map of OSU. Download it on the page and drop it here.",
+                    "Это вызов на карте из OSU. Скачай её на открытой странице и перетащи сюда.",
+                );
+                return;
+            }
+            Err(Refused::Nonsense) => {
+                self.say(
+                    "This is not a ghost for NullCloud.",
+                    "Это не призрак для NullCloud.",
+                );
+                return;
+            }
         };
         self.load_charts();
         let (mut chart, ghost) = (c.chart, c.ghost);

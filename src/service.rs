@@ -151,6 +151,7 @@ pub fn explain(code: &str, wait: Option<u64>) -> String {
         "club_full" => "There is no room for more, delete something first".into(),
         "own_map" => "One's own rhythm cannot be marked".into(),
         "not_your_own" => "Only its author can do this".into(),
+        "switched_off" => "This part is switched off for now".into(),
         "blocked" => "Messages between you two are blocked".into(),
         "no_sticker" => "This sticker is not there any more".into(),
         "too_large" => "This is too large to be sent".into(),

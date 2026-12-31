@@ -20,6 +20,21 @@ pub struct Song {
     pub seconds: u64,
     pub maps: u32,
     pub plays: u32,
+    pub genre: String,
+    pub hard: f32,
+    pub stars: f32,
+    pub marks: u32,
+    pub made: u64,
+}
+/// A map of OSU by its number. The map itself comes from its author's page.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Named {
+    pub set: u32,
+    pub map: u32,
+    pub shift: i32,
+    pub creator: String,
+    pub version: String,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -50,6 +65,11 @@ pub struct Map {
     pub marks: u32,
     pub my: Marks,
     pub mine: bool,
+    /// The number of the track on SoundCloud, when it was made for one.
+    pub cloud: String,
+    pub genre: String,
+    pub hard: f32,
+    pub osu: Option<Named>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -99,6 +119,9 @@ pub struct Letters {
 #[serde(default)]
 pub struct Answer {
     pub ghost: String,
+    pub genres: Vec<String>,
+    pub more: bool,
+    pub known: bool,
     pub songs: Vec<Song>,
     pub maps: Vec<Map>,
     pub map: Option<Map>,

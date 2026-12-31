@@ -2,6 +2,14 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.25.0 · 2026-12-31 · Maps
+- Maps of OSU on this PC are found by themselves and offered for the track they belong to, by name, length and tempo. Or choose any map by hand. The start is moved to where the sound fits, and can be shifted by hand. Archives (.osz) can be dropped on the window, only the text of the maps is kept. Sliders are circles, a long one has another where it ends, spinners are left out.
+- The popular list can be searched by track and artist, filtered by genre, and sorted by plays, date, marks, difficulty and number of rhythms.
+- Rhythms for tracks of SoundCloud can be shared as well. One press looks up the track and plays.
+- A shared map of OSU is only named, with its author and a link: the rules of OSU do not allow handing out the maps of others. Whoever has the map plays at once.
+- The same rhythm is not listed twice, plays and marks go to the first one.
+- Rhythms take about a tenth of the room on the disk.
+
 ## 0.24.0 · 2026-12-31 · Ghosts
 - The best round of every rhythm and level is kept by itself: the way of the cursor and the presses, a few KB. Next time it plays along as a pale cursor, and the difference in points is shown all the time. A switch hides it.
 - Challenge a friend: the rhythm and your round go as a private message, and the friend plays against you with one press. Or as a file for any other chat, to be dropped on the window. The points are not believed, the round is played through again.

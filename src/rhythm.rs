@@ -35,6 +35,7 @@ pub struct Chart {
     pub maker: Maker,
     /// Beats a minute, 0 when there is no steady one.
     pub bpm: f32,
+    #[serde(with = "tight")]
     pub hits: Vec<Hit>,
     /// Best score for every level.
     pub best: [u32; 4],
@@ -45,8 +46,89 @@ pub struct Chart {
     pub by: String,
     /// The track itself when it is one of SoundCloud. Such a rhythm stays on this PC.
     pub of: Option<Box<crate::Track>>,
+    /// Made from a map of OSU: every circle has the place its author gave it.
+    pub osu: Option<Box<crate::osu::Osu>>,
+}
+/// Rows of three numbers as one short line of text. Lists of older versions are read as well.
+pub mod tight {
+    use super::Hit;
+    use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serializer};
+    pub trait Row: Sized {
+        fn row(&self) -> [i32; 3];
+        fn of(row: [i32; 3]) -> Self;
+    }
+    impl Row for [i32; 3] {
+        fn row(&self) -> [i32; 3] {
+            *self
+        }
+        fn of(row: [i32; 3]) -> Self {
+            row
+        }
+    }
+    impl Row for Hit {
+        fn row(&self) -> [i32; 3] {
+            [self.ms as i32, self.force as i32, self.keys as i32]
+        }
+        fn of([ms, force, keys]: [i32; 3]) -> Self {
+            Self {
+                ms: ms.max(0) as u32,
+                force: force.clamp(0, 100) as u8,
+                keys: keys.clamp(1, 8) as u8,
+            }
+        }
+    }
+    pub fn serialize<T: Row, S: Serializer>(all: &[T], s: S) -> Result<S::Ok, S::Error> {
+        let rows: Vec<[i32; 3]> = all.iter().map(T::row).collect();
+        s.serialize_str(&crate::ghost::pack(&rows))
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either<T> {
+        Text(String),
+        List(Vec<T>),
+    }
+    pub fn deserialize<'de, T, D>(d: D) -> Result<Vec<T>, D::Error>
+    where
+        T: Row + DeserializeOwned,
+        D: Deserializer<'de>,
+    {
+        match Either::<T>::deserialize(d)? {
+            Either::List(all) => Ok(all),
+            Either::Text(text) => crate::ghost::unpack(&text, 20_000)
+                .map(|rows| rows.into_iter().map(T::of).collect())
+                .ok_or_else(|| serde::de::Error::custom("damaged rows")),
+        }
+    }
 }
 impl Chart {
+    /// A round on it, not yet played.
+    pub fn round(&self, level: Level) -> Round {
+        let Some(o) = &self.osu else {
+            return Round::new(lay(&self.hits, level, self.id), level);
+        };
+        let circle = |(h, [x, y, n]): (&Hit, &[i32; 3])| {
+            Some(Circle {
+                ms: h.ms.checked_add_signed(o.shift)?,
+                x: *x as f32,
+                y: *y as f32,
+                keys: 1,
+                number: (*n).clamp(1, 99) as u8,
+            })
+        };
+        let circles = self.hits.iter().zip(&o.places).filter_map(circle);
+        let mut r = Round::new(circles.collect(), level);
+        r.radius = o.radius.clamp(6., 60.);
+        r.approach = o.approach.clamp(300, 2000);
+        r
+    }
+    /// The levels to choose from. A map of OSU is one level by itself.
+    pub fn levels(&self) -> &'static [Level] {
+        if self.osu.is_some() {
+            &[Level::Normal]
+        } else {
+            &Level::ALL
+        }
+    }
     /// From a file somebody sent. Nothing in it is trusted.
     pub fn read(text: &str) -> Option<Self> {
         let c: Self = serde_json::from_str(text).ok()?;
@@ -63,6 +145,12 @@ impl Chart {
         }
         (c.best, c.played, c.shared) = ([0; 4], 0, String::new());
         c.track.clear();
+        if c.osu
+            .as_ref()
+            .is_some_and(|o| o.places.len() != c.hits.len())
+        {
+            return None;
+        }
         let short = |s: &str| s.chars().count() <= 200;
         let Some(t) = c.of.as_deref_mut() else {
             let fine = !c.title.is_empty() && [&c.title, &c.artist, &c.by].iter().all(|s| short(s));
@@ -264,12 +352,13 @@ pub fn lay(hits: &[Hit], level: Level, seed: u64) -> Vec<Circle> {
     out
 }
 /// Difficulty in stars, half a star is the smallest step.
-pub fn stars(circles: &[Circle], level: Level) -> f32 {
+pub fn stars(round: &Round) -> f32 {
+    let (circles, radius) = (&round.circles, round.radius);
     let mut hard: Vec<f32> = circles
         .windows(2)
         .map(|w| {
             let dt = (w[1].ms - w[0].ms).max(40) as f32;
-            let far = (w[1].x - w[0].x).hypot(w[1].y - w[0].y) / level.radius();
+            let far = (w[1].x - w[0].x).hypot(w[1].y - w[0].y) / radius;
             (far * 0.55 + 1.5 + w[1].keys as f32 * 0.4) * 240. / dt
         })
         .collect();
@@ -311,7 +400,9 @@ pub struct Round {
     /// Keys that already hit the circle, for those that need several.
     hands: Vec<Vec<u16>>,
     first: usize,
-    radius: f32,
+    pub radius: f32,
+    /// How long a circle is seen before its moment.
+    pub approach: u32,
     pub combo: u32,
     pub longest: u32,
     pub score: u32,
@@ -327,11 +418,20 @@ impl Round {
             circles,
             first: 0,
             radius: level.radius(),
+            approach: level.approach(),
             combo: 0,
             longest: 0,
             score: 0,
             counts: [0; 4],
             offs: vec![],
+        }
+    }
+    /// The same circles from the start.
+    pub fn fresh(&self) -> Self {
+        Self {
+            radius: self.radius,
+            approach: self.approach,
+            ..Self::new(self.circles.clone(), Level::Normal)
         }
     }
     fn mark(&mut self, i: usize, g: Grade) {
@@ -1102,7 +1202,7 @@ mod tests {
                     "{x:?}"
                 );
             }
-            let s = stars(&c, level);
+            let s = stars(&Round::new(c.clone(), level));
             assert!(c.len() > last.0 && s > last.1, "{level:?}: {} {s}", c.len());
             last = (c.len(), s);
         }

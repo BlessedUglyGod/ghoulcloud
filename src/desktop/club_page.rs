@@ -12,6 +12,20 @@ pub(super) struct Making {
     /// The ground around the thing is taken away.
     pub cut: bool,
 }
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Sort {
+    #[default]
+    Plays,
+    New,
+    Rating,
+    Hard,
+    Maps,
+}
+impl Sort {
+    fn name(self) -> &'static str {
+        ["plays", "new", "rating", "hard", "maps"][self as usize]
+    }
+}
 /// Where a chosen sticker goes.
 #[derive(Clone, Copy, PartialEq)]
 enum Post {
@@ -22,6 +36,14 @@ enum Post {
 pub(super) struct Club {
     pub songs: Vec<Song>,
     songs_at: Option<f64>,
+    find: String,
+    genre: String,
+    sort: Sort,
+    genres: Vec<String>,
+    more: bool,
+    /// What the list was asked for, and what is wanted since when.
+    asked_for: String,
+    wanted: (String, f64),
     /// Shared rhythms by the track or the song they were asked for.
     pub maps: HashMap<String, Vec<Map>>,
     pub open: HashMap<String, Map>,
@@ -70,6 +92,13 @@ fn short(l: Language, m: &Map) -> String {
         Maker::Tempo => tr(l, "by tapped tempo", "по настуканному темпу").to_owned(),
         Maker::Own => tr(l, "tapped by hand", "настучан руками").to_owned(),
     };
+    if let Some(o) = &m.osu {
+        let by = tr(l, "a map of OSU by", "карта из OSU, автор");
+        s = format!("{}  ·  {by} {}", o.version, o.creator);
+    }
+    if m.hard > 0. {
+        s += &format!("  ·  ★ {}", m.hard);
+    }
     if m.marks > 0 {
         s += &format!(
             "  ·  {} {:.1} ({})",
@@ -197,9 +226,53 @@ impl App {
             return;
         }
         let now = ui.input(|i| i.time);
-        if self.club.songs_at.is_none_or(|t| now - t > 60.) {
-            self.club.songs_at = Some(now);
-            self.club_ask(json!({ "op": "songs" }), |a, x| a.club.songs = x.songs);
+        let hint = tr(l, "Track or artist", "Трек или исполнитель");
+        field(
+            ui,
+            "popular-search",
+            &mut self.club.find,
+            hint,
+            p,
+            420.,
+            false,
+        );
+        ui.horizontal_wrapped(|ui| {
+            for (sort, name) in [
+                (Sort::Plays, tr(l, "Most played", "Чаще играют")),
+                (Sort::New, tr(l, "New", "Новые")),
+                (Sort::Rating, tr(l, "Best rated", "Лучшие")),
+                (Sort::Hard, tr(l, "Hardest", "Сложные")),
+                (Sort::Maps, tr(l, "Most rhythms", "Больше ритмов")),
+            ] {
+                if button(ui, name, p, self.club.sort == sort).clicked() {
+                    self.club.sort = sort;
+                }
+            }
+        });
+        if !self.club.genres.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                label(ui, tr(l, "Genre", "Жанр"), 14., p.soft);
+                for g in self.club.genres.clone() {
+                    let on = self.club.genre == g;
+                    if button(ui, &g, p, on).clicked() {
+                        self.club.genre = if on { String::new() } else { g };
+                    }
+                }
+            });
+        }
+        let c = &mut self.club;
+        let want = format!("{}\n{}\n{}", c.sort.name(), c.genre, c.find.trim());
+        if c.wanted.0 != want {
+            c.wanted = (want.clone(), now);
+        }
+        // Asked when the typing rests, and again after a minute.
+        let rests = now - c.wanted.1 > 0.4 || c.asked_for.is_empty();
+        if c.asked_for != want && !rests {
+            ui.ctx().request_repaint_after(Duration::from_millis(420));
+        } else if c.asked_for != want || c.songs_at.is_none_or(|t| now - t > 60.) {
+            c.asked_for = want;
+            c.songs_at = Some(now);
+            self.ask_songs(0);
         }
         self.club_trouble(ui, p);
         let songs = self.club.songs.clone();
@@ -214,10 +287,19 @@ impl App {
                 "Be the first: record one for your track and press Share.",
                 "Будь первым: запиши ритм для своего трека и нажми «Поделиться».",
             );
-            pages::empty(ui, p, text, more);
+            if self.club.find.trim().is_empty() && self.club.genre.is_empty() {
+                pages::empty(ui, p, text, more);
+            } else {
+                label(
+                    ui,
+                    tr(l, "Nothing found.", "Ничего не нашлось."),
+                    15.,
+                    p.soft,
+                );
+            }
         }
         for s in &songs {
-            let about = format!(
+            let mut about = format!(
                 "{}  ·  {}: {}  ·  {}: {}",
                 s.artist,
                 tr(l, "rhythms", "ритмов"),
@@ -225,9 +307,18 @@ impl App {
                 tr(l, "played", "сыграно"),
                 s.plays
             );
+            if s.hard > 0. {
+                about += &format!("  ·  ★ {}", s.hard);
+            }
+            if s.marks > 0 {
+                about += &format!("  ·  {} {:.1}", tr(l, "rating", "оценка"), s.stars);
+            }
+            if !s.genre.is_empty() {
+                about += &format!("  ·  {}", s.genre);
+            }
             let open = self.club.maps.contains_key(&s.song);
             let face = plain_face(&format!("song:{}", s.song), &s.title);
-            if self.line_row(ui, p, ("song", &s.song), &face, &s.title, &about, open) {
+            if self.line_row(ui, p, ("song", &s.song), &face, &s.title, &about, false) {
                 if open {
                     self.club.maps.remove(&s.song);
                 } else {
@@ -242,6 +333,23 @@ impl App {
                 self.map_rows(ui, p, &s.song.clone());
             }
         }
+        if self.club.more && button(ui, tr(l, "More", "Ещё"), p, false).clicked() {
+            self.ask_songs(self.club.songs.len());
+        }
+    }
+    fn ask_songs(&mut self, from: usize) {
+        let c = &self.club;
+        let (asked, sort) = (c.asked_for.clone(), c.sort.name());
+        let body = json!({ "op": "songs", "q": c.find.trim(), "genre": c.genre, "sort": sort, "from": from });
+        self.club_ask(body, move |a, x| {
+            // The words changed while this was on its way.
+            if a.club.asked_for != asked {
+                return;
+            }
+            a.club.songs.truncate(from);
+            a.club.songs.extend(x.songs);
+            (a.club.genres, a.club.more) = (x.genres, x.more);
+        });
     }
     /// Shared rhythms of one song, each a line that opens its page.
     pub(super) fn map_rows(&mut self, ui: &mut egui::Ui, p: Palette, key: &str) {
@@ -285,11 +393,24 @@ impl App {
             a.club.maps.insert(id, x.maps);
         });
     }
-    pub(super) fn share_chart(&mut self, c: &Chart, seconds: u64) {
-        let body = json!({
-            "op": "publish", "title": c.title, "artist": c.artist, "seconds": seconds,
-            "maker": c.maker, "bpm": c.bpm, "hits": club::packed(&c.hits),
+    pub(super) fn share_chart(&mut self, c: &Chart, t: &Track) {
+        let round = c.round(ghoulcloud::rhythm::Level::Normal);
+        let mut body = json!({
+            "op": "publish", "title": c.title, "artist": c.artist, "seconds": t.seconds.unwrap_or_default(),
+            "maker": c.maker, "bpm": c.bpm, "hard": ghoulcloud::rhythm::stars(&round),
+            "genre": t.facts.genre.clone().unwrap_or_default(),
+            "cloud": social::urn_of(t).and_then(|u| u.rsplit(':').next()).unwrap_or_default(),
         });
+        match &c.osu {
+            // Only which map it is. The map belongs to its author.
+            Some(o) => {
+                body["count"] = json!(c.hits.len());
+                body["osu"] = json!({
+                    "set": o.set, "map": o.map, "shift": o.shift, "creator": o.creator, "version": o.version,
+                });
+            }
+            None => body["hits"] = json!(club::packed(&c.hits)),
+        }
         let (track, own) = (c.track.clone(), c.id);
         self.club_ask(body, move |a, x| {
             let Some(m) = x.map else { return };
@@ -298,11 +419,20 @@ impl App {
             }
             a.save_charts();
             a.club.songs_at = None;
-            a.club.maps.entry(track).or_default().push(m);
-            a.say(
-                "Shared. Others who have this track can play it.",
-                "Готово. Все, у кого есть этот трек, могут сыграть.",
-            );
+            let rows = a.club.maps.entry(track).or_default();
+            rows.retain(|r| r.id != m.id);
+            rows.push(m);
+            if x.known {
+                a.say(
+                    "Somebody has shared this one already. Your plays count there.",
+                    "Такой ритм уже есть в популярных. Твои игры пойдут в него.",
+                );
+            } else {
+                a.say(
+                    "Shared. It is among the popular ones.",
+                    "Готово, ритм в популярных.",
+                );
+            }
         });
     }
     fn vote(&mut self, id: &str, what: Value) {
@@ -347,6 +477,13 @@ impl App {
             }
         });
         let file = club::own_file(&self.state.tracks, &m).cloned();
+        let cloud = !m.cloud.is_empty() && self.cloud_game();
+        // A map of OSU has to lie on this PC.
+        let lacks = m.osu.as_ref().filter(|o| {
+            self.list_maps();
+            self.atlas.ready && !self.has_map(o.map)
+        });
+        let lacks = lacks.map(|o| o.set);
         panel(ui, p, |ui| {
             ui.horizontal(|ui| {
                 label(ui, format!("{}  ·  ", m.artist), 15., p.soft);
@@ -354,10 +491,17 @@ impl App {
             });
             label(ui, short(l, &m), 14., p.soft);
             ui.horizontal_wrapped(|ui| {
-                if let Some(t) = &file {
+                if let Some(set) = lacks {
+                    let name = tr(l, "Get the map on OSU", "Взять карту в OSU");
+                    if button(ui, name, p, true).clicked() {
+                        self.open_map_page(set);
+                    }
+                } else if let Some(t) = &file {
                     if button(ui, tr(l, "Play", "Играть"), p, true).clicked() {
                         self.fetch_map(&m, t.clone(), ui.ctx().clone());
                     }
+                } else if cloud && button(ui, tr(l, "Play", "Играть"), p, true).clicked() {
+                    self.fetch_cloud_map(&m, ui.ctx().clone());
                 }
                 let (like, dislike) = (m.my.like == 1, m.my.like == -1);
                 let name = format!("{} {}", tr(l, "Like", "Нравится"), m.likes);
@@ -388,7 +532,14 @@ impl App {
                     }
                 }
             });
-            if file.is_none() {
+            if lacks.is_some() {
+                let text = tr(
+                    l,
+                    "This is a map from OSU, its author keeps it there. Download it on the page and drop the file here, then it plays.",
+                    "Это карта из OSU, она лежит на странице автора. Скачай её там и перетащи файл сюда, потом можно играть.",
+                );
+                label(ui, text, 14., p.accent);
+            } else if file.is_none() && !cloud {
                 let text = format!(
                     "{}: {} – {}, {}",
                     tr(
@@ -444,15 +595,37 @@ impl App {
             a.go_back();
         });
     }
+    fn has_map(&self, map: u32) -> bool {
+        let same = |r: &atlas::Row| r.head.as_ref().is_some_and(|h| h.map == map);
+        map > 0 && self.atlas.rows.iter().any(same)
+    }
     /// Brings the hits of a shared rhythm and starts a round.
-    fn fetch_map(&mut self, m: &Map, t: Track, ctx: egui::Context) {
+    pub(super) fn fetch_map(&mut self, m: &Map, t: Track, ctx: egui::Context) {
         let m = m.clone();
         self.club_ask(json!({ "op": "map", "id": m.id }), move |a, x| {
-            let id = club::seed(&m.id);
             a.load_charts();
-            if !a.rhythm.charts.iter().any(|c| c.id == id) {
+            let of = matches!(t.source, Source::SoundCloud(_)).then(|| Box::new(t.clone()));
+            let theirs = m.osu.as_ref().and_then(|o| {
+                let mut c = a.map_by_number(o.map)?;
+                if let Some(x) = &mut c.osu {
+                    x.shift = o.shift;
+                }
+                Some(c)
+            });
+            let id = theirs.as_ref().map_or(club::seed(&m.id), |c| c.id);
+            let here = |c: &Chart| c.id == id && c.track == t.id;
+            if let Some(c) = a.rhythm.charts.iter_mut().find(|c| here(c)) {
+                c.shared = m.id.clone();
+            } else if let Some(mut c) = theirs {
+                (c.track, c.title, c.artist) = (t.id.clone(), m.title.clone(), m.artist.clone());
+                (c.shared, c.of) = (m.id.clone(), of);
+                a.rhythm.charts.retain(|x| x.id != id);
+                a.rhythm.charts.push(c);
+                a.save_charts();
+            } else {
                 a.rhythm.charts.push(Chart {
                     id,
+                    of,
                     track: t.id.clone(),
                     title: m.title.clone(),
                     artist: m.artist.clone(),
@@ -469,7 +642,13 @@ impl App {
                 });
                 a.save_charts();
             }
-            a.play_chart(&ctx, &t, id);
+            // The part for SoundCloud says first what it is.
+            if matches!(t.source, Source::SoundCloud(_)) && !a.state.game.cloud {
+                a.round_for(&t);
+                a.rhythm_pick(id);
+            } else {
+                a.play_chart(&ctx, &t, id);
+            }
         });
     }
     /// A round of a shared rhythm is over: it counts for the list of popular ones.
@@ -566,7 +745,7 @@ impl App {
             None => label(ui, name, 13.5, p.soft),
         }
     }
-    fn club_trouble(&mut self, ui: &mut egui::Ui, p: Palette) {
+    pub(super) fn club_trouble(&mut self, ui: &mut egui::Ui, p: Palette) {
         if self.club.trouble.is_empty() {
             return;
         }
@@ -904,8 +1083,8 @@ impl App {
                 t.with.name.clone()
             };
             let face = plain_face(&format!("user:club:{}", t.with.id), &t.with.name);
-            let on = t.unread > 0;
-            if self.line_row(ui, p, ("talk", &t.with.id), &face, &name, &about, on) {
+
+            if self.line_row(ui, p, ("talk", &t.with.id), &face, &name, &about, false) {
                 self.open_talk(&t.with.id);
             }
         }
@@ -1069,7 +1248,7 @@ fn picture_in(ui: &egui::Ui, r: Rect, t: &egui::TextureHandle) {
     ui.painter().add(shape.with_texture(t.id(), whole));
 }
 /// A line needs a cover: this one is made from the name.
-fn plain_face(id: &str, name: &str) -> Track {
+pub(super) fn plain_face(id: &str, name: &str) -> Track {
     Track {
         id: id.into(),
         title: name.into(),

@@ -450,6 +450,22 @@ test('club: rhythms, marks and comments', async (t) => {
   assert.deepEqual((await b('map', { id: m.id })).hits, hits);
   await b('played', { id: m.id });
   assert.deepEqual((await b('songs')).songs.map((x) => [x.title, x.maps, x.plays]), [['Night Bus (Remix)', 1, 1]]);
+  // For a track of SoundCloud, and one that is a map of OSU: that one is only named.
+  const hard = (await a('publish', { ...made, title: 'Day Tram', genre: 'Phonk', cloud: '77', hard: 4.26 })).map;
+  assert.deepEqual([hard.cloud, hard.genre, hard.hard], ['77', 'Phonk', 4.5]);
+  const osu = { set: 7, map: 70, shift: -120, creator: 'Mapper', version: 'Hard', places: 'secret' };
+  const theirs = await b('publish', { ...made, title: 'Day Tram', osu, count: 99 });
+  assert.deepEqual([theirs.map.osu, theirs.map.count], [{ set: 7, map: 70, shift: -120, creator: 'Mapper', version: 'Hard' }, 99]);
+  assert.deepEqual((await a('map', { id: theirs.map.id })).hits, []);
+  assert.equal((await a('publish', { ...made, title: 'Day Tram', osu, count: 99 })).map.id, theirs.map.id, 'no second one of the same');
+  assert.equal((await b('publish', made)).map.id, m.id);
+  for (const wrong of [{ cloud: '7/7' }, { osu: { ...osu, map: 0 }, count: 9 }, { osu, count: 1 }]) assert.equal((await a('publish', { ...made, ...wrong })).status, 400);
+  const names = async (more) => (await b('songs', more)).songs.map((x) => x.title);
+  assert.deepEqual(await names({ sort: 'new', q: 'tram fix' }), ['Day Tram']);
+  assert.deepEqual([await names({ genre: 'phonk' }), await names({ sort: 'hard' }), await names({ q: 'zzz' })], [['Day Tram'], ['Day Tram', 'Night Bus (Remix)'], []]);
+  assert.deepEqual((await b('songs')).genres, ['phonk']);
+  assert.equal((await b('songs', { sort: 'x' })).status, 400);
+  for (const x of [hard, theirs.map]) await (x === hard ? a : b)('unpublish', { id: x.id });
   // Half a star, counted once however often it is changed. Not for oneself.
   await b('vote', { id: m.id, stars: 5 });
   const v = (await b('vote', { id: m.id, stars: 0.5, like: -1 })).map;

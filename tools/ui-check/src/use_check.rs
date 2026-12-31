@@ -822,6 +822,77 @@ fn game_skins(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.state.game.skins, ["", "", "", ""]);
 }
+/// A map of OSU for a file: chosen by hand, shifted, played on its own level, shared by its name.
+fn osu_maps(d: &mut Desk) {
+    use ghoulcloud::osu::Head;
+    let l = d.app.state.lang;
+    let rows: String = (0..30)
+        .map(|i| format!("{},{},{},1,0\n", 60 + i * 13, 50 + i * 9, 600 + i * 500))
+        .collect();
+    let map = format!("osu file format v14\nMode: 0\nTitle:Tram\nArtist:Fixture\nCreator:Mapper\nVersion:Hardest\nBeatmapID:70\nBeatmapSetID:7\n[HitObjects]\n{rows}");
+    let head = Head::read(&map);
+    d.app.atlas.rows = Arc::new(vec![atlas::Row {
+        path: map.into(),
+        head,
+    }]);
+    d.app.atlas.ready = true;
+    sign_in(&mut d.app);
+    d.app.account = Some(api::Session {
+        by_server: true,
+        ..Default::default()
+    });
+    files(d);
+    d.key(Key::Num6);
+    d.settle();
+    let t = d.app.state.tracks.last().unwrap().clone();
+    d.tap(d.named_like(&t.title).center());
+    d.settle();
+    press(d, "Choose by hand", "Выбрать вручную");
+    d.app.atlas.query = "mapper tram".into();
+    d.settle();
+    d.tap(d.named_like("Hardest").center());
+    d.settle();
+    let c = d.app.rhythm.charts.last().unwrap().clone();
+    let o = c.osu.as_ref().unwrap();
+    assert_eq!(
+        (o.map, o.shift, c.hits.len(), &c.track),
+        (70, 120, 30, &t.id)
+    );
+    assert_eq!(c.round(Default::default()).circles[0].ms, 720);
+    d.tap(d.named("+10").center());
+    d.settle();
+    assert_eq!(
+        d.app
+            .rhythm
+            .charts
+            .last()
+            .unwrap()
+            .osu
+            .as_ref()
+            .unwrap()
+            .shift,
+        130
+    );
+    press(d, "On OSU", "В OSU");
+    assert_eq!(last(d), "page of map 7");
+    assert!(
+        d.names_with(tr(l, "Insane", "Жесть")).is_empty(),
+        "it is one level"
+    );
+    press(d, "Share", "Поделиться");
+    let sent = log(d).into_iter().rfind(|x| x.contains("publish")).unwrap();
+    assert!(
+        sent.contains(r#""creator":"Mapper""#) && !sent.contains("hits"),
+        "{sent}"
+    );
+    press(d, "Maps of OSU", "Карты OSU");
+    d.tap(d.named_like("Tram").center());
+    d.settle();
+    assert_eq!(
+        (&d.app.page, d.app.query.as_str()),
+        (&Page::Search, "Fixture Tram")
+    );
+}
 /// Shared rhythms with marks and comments, stickers, messages. The server's answers are laid out here.
 fn shared_things(d: &mut Desk) {
     use serde_json::json;
@@ -1663,6 +1734,7 @@ pub(super) fn run() {
             rhythm_game(&mut new());
             cloud_rhythm(&mut new());
             game_skins(&mut new());
+            osu_maps(&mut new());
             shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());

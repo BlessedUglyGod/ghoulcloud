@@ -17,7 +17,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does (0.24.0)
+## What it does (0.25.0)
 - Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
 - Music does not end: after the last result or the last track of a list the app goes on with similar ones, also while minimized.
 - Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.
@@ -29,6 +29,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - SoundCloud profiles: yours and other people's, with tracks, reposts, likes, playlists, followers and followings.
 - Listen together: one common queue for up to eight people, invitations from the app, by code or from Discord.
 - Rhythms of others for the same tracks, with half-star marks and comments, with or without a name. Stickers from any picture. Private messages. All of it is kept sealed on the sign-in server, whose owner holds the key.
+- Maps of OSU that lie on your PC are offered for the track they belong to. The list of shared rhythms can be searched and sorted. A shared map of OSU is only named there, with its author and a link: the map itself stays with its author.
 - Ghosts in the rhythm game: play against your own best round, or send it to a friend as a file.
 - Skins of OSU for the rhythm game: circles, digits, sounds and the cursor, each from a skin of its own if you like.
 - A rhythm game: the app finds the beat, or you tap the tempo or the whole rhythm. Mouse buttons and any keys, four levels, three sets of hit sounds, words of the song when a file has them. With your own files, and as a beta with tracks of SoundCloud from their three dots. The beta is not approved by SoundCloud, is off until you turn it on, and may be switched off.

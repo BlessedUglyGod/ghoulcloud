@@ -25,6 +25,8 @@ const OLD_TITLE: &str = "GhoulCloud";
 
 #[path = "desktop/account.rs"]
 mod account;
+#[path = "desktop/atlas.rs"]
+mod atlas;
 #[path = "desktop/club_page.rs"]
 mod club_page;
 #[path = "desktop/controls.rs"]
@@ -59,6 +61,8 @@ mod letters;
 mod live;
 #[path = "desktop/local_library.rs"]
 mod local_library;
+#[path = "desktop/maps.rs"]
+mod maps;
 #[path = "desktop/mark.rs"]
 mod mark;
 #[path = "desktop/media.rs"]

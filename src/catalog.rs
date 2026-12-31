@@ -391,6 +391,8 @@ pub struct ProviderTrack {
     #[serde(default)]
     pub bpm: serde_json::Value,
     #[serde(default)]
+    pub genre: Option<String>,
+    #[serde(default)]
     pub playback_count: Option<u64>,
     #[serde(default)]
     pub favoritings_count: Option<u64>,
@@ -561,6 +563,9 @@ pub fn provider_track(t: ProviderTrack) -> Option<Track> {
                 .as_deref()
                 .and_then(official_wave_url)
                 .map(|u| u.to_string()),
+            genre: t
+                .genre
+                .filter(|g| !g.trim().is_empty() && g.chars().count() <= 40),
             bpm: t
                 .bpm
                 .as_f64()

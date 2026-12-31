@@ -211,6 +211,7 @@ struct App {
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
     club: club_page::Club,
+    atlas: atlas::Atlas,
     skins: dress::Skins,
     rhythm: game::Rhythm,
     /// A round that runs. It has the whole window.
@@ -271,6 +272,7 @@ impl App {
         Self {
             told: state.discord.clone(),
             club: club_page::Club::default(),
+            atlas: atlas::Atlas::default(),
             skins: dress::Skins::default(),
             rhythm: game::Rhythm::default(),
             game: None,

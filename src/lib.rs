@@ -5,6 +5,7 @@ pub mod ghost;
 pub mod hls;
 pub mod mark;
 pub mod oauth;
+pub mod osu;
 pub mod paint;
 pub mod presence;
 pub mod rhythm;
@@ -47,6 +48,7 @@ pub struct Facts {
     pub author: Option<String>,
     /// A picture of how loud it is, from start to end.
     pub wave: Option<String>,
+    pub genre: Option<String>,
     /// Beats a minute, roughly.
     pub bpm: Option<u32>,
     pub plays: Option<u64>,

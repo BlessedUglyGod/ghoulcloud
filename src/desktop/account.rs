@@ -349,6 +349,17 @@ impl App {
     pub(super) fn follow_link(&mut self, link: url::Url) {
         self.ask(move |s| s.resolve(&link), |a, r| a.place_came(r));
     }
+    /// A shared rhythm for a track of SoundCloud: the track is looked up, then it plays.
+    pub(super) fn fetch_cloud_map(&mut self, m: &ghoulcloud::club::Map, ctx: egui::Context) {
+        let (m, urn) = (m.clone(), format!("soundcloud:tracks:{}", m.cloud));
+        self.ask(
+            move |s| s.track(&urn),
+            move |a, r| match r {
+                Ok(t) => a.fetch_map(&m, t, ctx),
+                Err(e) => a.status = words(a.state.lang, &e),
+            },
+        );
+    }
     pub(super) fn ask_wave(&mut self, id: &str, wave: &str) {
         let (id, wave) = (id.to_owned(), wave.to_owned());
         self.ask(

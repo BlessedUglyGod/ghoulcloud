@@ -394,6 +394,12 @@ impl eframe::App for App {
             for f in &ghosts {
                 self.take_ghost(f);
             }
+            let (maps, music): (Vec<_>, Vec<_>) = music
+                .into_iter()
+                .partition(|f: &PathBuf| f.extension().is_some_and(|e| e == "osz"));
+            if !maps.is_empty() {
+                self.take_maps(maps);
+            }
             let (skins, music): (Vec<_>, Vec<_>) = music.into_iter().partition(|f| {
                 f.extension().is_some_and(|e| e == "osk") || f.join("skin.ini").is_file()
             });

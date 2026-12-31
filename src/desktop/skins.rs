@@ -165,7 +165,7 @@ fn sound(dir: &Path, name: &str) -> Option<Arc<Sound>> {
     Some(Arc::new(out))
 }
 /// Where OSU lies when it is on this PC.
-fn osu() -> Vec<PathBuf> {
+pub(super) fn homes() -> Vec<PathBuf> {
     let mut homes = vec![];
     if let Some(d) = std::env::var_os("LOCALAPPDATA") {
         homes.push(PathBuf::from(d).join("osu!"));
@@ -175,6 +175,10 @@ fn osu() -> Vec<PathBuf> {
             ["osu!", "Games\\osu!", "Program Files\\osu!"].map(|p| format!("{d}:\\{p}").into()),
         );
     }
+    homes
+}
+fn osu() -> Vec<PathBuf> {
+    let homes = homes();
     let skins = homes
         .iter()
         .filter_map(|h| std::fs::read_dir(h.join("Skins")).ok());
