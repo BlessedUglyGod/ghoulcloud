@@ -20,3 +20,5 @@ pub(super) fn fade(_: Rect, _: f32, _: f32, _: f32) -> Shape {
 pub(super) fn paw(_: Pos2, _: f32, _: f32, _: f32, _: Palette) -> Shape {
     Shape::Noop
 }
+
+pub(super) fn matter(_: ghoulcloud::Matter) {}

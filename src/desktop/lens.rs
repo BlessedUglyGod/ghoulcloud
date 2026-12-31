@@ -500,6 +500,11 @@ pub(super) fn paw(at: Pos2, size: f32, turn: f32, opacity: f32, p: Palette) -> S
         w.quad(gl, q, screen(info), [x0, y0, x1, y1]);
     })
 }
+/// What all glass is made of, see `ghoulcloud::Matter`.
+static MATTER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+pub(super) fn matter(m: ghoulcloud::Matter) {
+    MATTER.store(m as u8, Ordering::Relaxed);
+}
 pub(super) fn glass(ctx: &egui::Context, g: Glass) -> Shape {
     let hand = ctx
         .pointer_latest_pos()
@@ -508,7 +513,14 @@ pub(super) fn glass(ctx: &egui::Context, g: Glass) -> Shape {
         let [x0, y0, x1, y1] = pixels(info);
         if g.above {
             let m = 48. * k;
-            w.grab(gl, [x0 - m, y0 - m, x1 + m, y1 + m], g.frost > 0.);
+            let far = g.twin.map_or(0., |t| {
+                (t.center().y - g.rect.center().y).abs() * info.pixels_per_point
+            });
+            w.grab(
+                gl,
+                [x0 - m, y0 - m - far, x1 + m, y1 + m + far],
+                g.frost > 0.,
+            );
             let cut = info.clip_rect_in_pixels();
             unsafe {
                 gl.scissor(cut.left_px, cut.from_bottom_px, cut.width_px, cut.height_px);
@@ -547,11 +559,28 @@ pub(super) fn glass(ctx: &egui::Context, g: Glass) -> Shape {
         });
         q.set(gl, "u_hand", &hand);
         q.set(gl, "u_opacity", &[g.opacity]);
+        let matter = [
+            [1. / 1.33, 0.03, 0., 0.62],
+            [1. / 1.5, 0.07, 0., 1.],
+            [1. / 2.1, 0.20, 1., 0.85],
+        ];
+        let kind = MATTER.load(Ordering::Relaxed).min(2) as usize;
+        q.set(gl, "u_matter", &matter[kind]);
+        let twin = g.twin.map(|r| {
+            let n = info.pixels_per_point;
+            let (c, h) = (r.center(), r.size() * 0.5);
+            [c.x * n, c.y * n, h.x * n, h.y * n]
+        });
+        q.set(gl, "u_twin", &twin.unwrap_or([0.; 4]));
+        q.set(gl, "u_join", &[if twin.is_some() { 26. * k } else { 0. }]);
         let m = if dark > 0. {
             (soft * 2. + drop) * k
         } else {
             1.
         };
-        w.quad(gl, q, screen(info), [x0 - m, y0 - m, x1 + m, y1 + m]);
+        let [a, b, c, d] = twin.map_or([x0, y0, x1, y1], |[x, y, w, h]| {
+            [x0.min(x - w), y0.min(y - h), x1.max(x + w), y1.max(y + h)]
+        });
+        w.quad(gl, q, screen(info), [a - m, b - m, c + m, d + m]);
     })
 }

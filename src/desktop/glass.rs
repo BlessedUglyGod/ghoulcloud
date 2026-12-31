@@ -224,6 +224,8 @@ pub(super) struct Glass {
     pub opacity: f32,
     /// Shows everything painted so far, not only the wallpaper: for pieces that float above others.
     pub above: bool,
+    /// Another drop that this one is still joined to.
+    pub twin: Option<Rect>,
 }
 /// Is this a light desk with dark words?
 fn day(p: Palette) -> bool {
@@ -254,6 +256,7 @@ pub(super) fn piece(r: Rect, p: Palette, s: Surface) -> Glass {
         hand: 0.05,
         opacity: 1.,
         above: false,
+        twin: None,
     };
     match s {
         Surface::Card => card,
@@ -403,7 +406,45 @@ pub(super) fn halo(paint: &Painter, r: Rect, rad: f32, p: Palette, t: f32) {
         paint.add(shadow(r, rad, alpha(p.glow, (166. * t) as u8), 12, 0, 3));
     }
 }
+/// The chosen entry of a menu on its way: a clear drop over the words, still joined to the place
+/// it leaves.
+pub(super) fn drop_face(paint: &Painter, r: Rect, tail: Option<Rect>, p: Palette, seen: f32) {
+    if !lens::ready() || seen < 0.01 {
+        return;
+    }
+    let h = r.height();
+    let drop = Glass {
+        radius: h * 0.5,
+        tint: p.accent,
+        tint_to: p.hot,
+        tilt: p.tilt,
+        dye: 0.10,
+        frost: 0.,
+        bezel: h * 0.5,
+        bend: h * 0.62,
+        shine: 2.2,
+        light: C::WHITE,
+        shadow: [0.34, 14., 6.],
+        hand: 0.10,
+        opacity: seen,
+        above: true,
+        twin: tail,
+        ..piece(r, p, Surface::Card)
+    };
+    paint.add(lens::glass(paint.ctx(), drop));
+}
 pub(super) fn pill_face(paint: &Painter, r: Rect, rad: f32, p: Palette, active: bool, light: f32) {
+    pill_seen(paint, r, rad, p, active, light, 1.);
+}
+pub(super) fn pill_seen(
+    paint: &Painter,
+    r: Rect,
+    rad: f32,
+    p: Palette,
+    active: bool,
+    light: f32,
+    opacity: f32,
+) {
     if lens::ready() {
         let h = r.height().min(r.width());
         let clear = if day(p) {
@@ -430,6 +471,7 @@ pub(super) fn pill_face(paint: &Painter, r: Rect, rad: f32, p: Palette, active: 
                 },
                 shadow: [if day(p) { 0.14 } else { 0.26 }, 9., 3.],
                 hand: 0.12,
+                opacity,
                 ..piece(r, p, Surface::Card)
             },
         ));
@@ -549,7 +591,8 @@ pub(super) fn rail_item(
         egui::Key::Num5,
         egui::Key::Num6,
         egui::Key::Num7,
-    ][place.min(6)];
+        egui::Key::Num8,
+    ][place.min(7)];
     let feedback = motion::alive(&resp, true, Some(hotkey));
     feedback.paint(ui.painter(), r, || {
         hover_face(ui.painter(), r, 19., p, feedback.light * (1. - lit));

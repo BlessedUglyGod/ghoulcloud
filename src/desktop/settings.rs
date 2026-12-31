@@ -374,6 +374,19 @@ impl App {
                     self.save();
                 }
             });
+            line(ui, p, tr(l, "Material", "Материал"), |ui| {
+                use ghoulcloud::Matter;
+                for (m, n) in [
+                    (Matter::Water, tr(l, "Water", "Вода")),
+                    (Matter::Glass, tr(l, "Glass", "Стекло")),
+                    (Matter::Diamond, tr(l, "Diamond", "Алмаз")),
+                ] {
+                    if button(ui, n, p, self.state.matter == m).clicked() {
+                        self.state.matter = m;
+                        self.save();
+                    }
+                }
+            });
             self.cover_lines(ui, p);
             self.paint_lines(ui, p);
             self.mark_lines(ui, p, false);

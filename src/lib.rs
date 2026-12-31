@@ -40,6 +40,14 @@ pub struct Track {
     #[serde(default)]
     pub facts: Facts,
 }
+/// How the glass of the window bends the light.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Matter {
+    Water,
+    #[default]
+    Glass,
+    Diamond,
+}
 /// What SoundCloud tells about a track besides its name. Nothing for files from this PC.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -123,6 +131,8 @@ pub struct State {
     /// The black desk instead of `theme`. None: never chosen, see `black`.
     pub black: Option<bool>,
     pub updates_off: bool,
+    /// What the glass is made of.
+    pub matter: Matter,
     /// What a press on an empty place leaves behind.
     pub mark: mark::Mark,
     /// The picture of the window and of the shortcut.
@@ -199,6 +209,7 @@ impl Default for State {
             game: rhythm::Settings::default(),
             black: None,
             updates_off: false,
+            matter: Matter::default(),
             mark: mark::Mark::default(),
             icon: mark::Mark::default(),
             name_asked: false,

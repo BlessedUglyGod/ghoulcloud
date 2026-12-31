@@ -120,7 +120,7 @@ impl Plan {
             .with_max_y(bottom)
             .with_max_x(self.content.right() + BAR)
     }
-    fn slot(&self, i: f32) -> Rect {
+    pub(super) fn slot(&self, i: f32) -> Rect {
         Rect::from_min_size(
             self.menu.min + vec2(7., 7. + self.step * i),
             vec2(self.menu.width() - 14., self.step - 3.),
@@ -179,6 +179,13 @@ fn trail(plan: &Plan) -> Vec<(Pos2, f32, f32, f32)> {
         }));
     }
     out
+}
+struct MenuDrop {
+    at: Rect,
+    tail: Option<Rect>,
+    /// 0 lies under its words, 1 floats over them as a clear drop.
+    lift: f32,
+    to: Option<usize>,
 }
 impl App {
     pub(super) fn jump(&mut self, page: Page) {
@@ -283,6 +290,7 @@ impl App {
         ctx.set_style(s);
     }
     pub(super) fn desk(&mut self, ctx: &egui::Context) {
+        lens::matter(self.state.matter);
         if self.game_screen(ctx) {
             return;
         }
@@ -528,6 +536,51 @@ impl App {
             self.queue_toggle();
         }
     }
+    /// Where the chosen piece of the menu is: on its way, in its place, or in the hand.
+    fn menu_drop(&mut self, ui: &mut egui::Ui, plan: &Plan, i: usize, n: usize) -> MenuDrop {
+        let (ctx, id) = (ui.ctx().clone(), egui::Id::new("menu-pill"));
+        let slot = plan.slot(i as f32);
+        let to = |y: f32| Rect::from_min_size(pos2(slot.left(), y), slot.size());
+        let last = ctx
+            .data(|d| d.get_temp::<f32>(id.with("top")))
+            .unwrap_or(slot.top());
+        // The entries above take the presses, this one only hears that it is dragged.
+        let resp = ui.interact(to(last), id.with("hold"), Sense::drag());
+        let at = resp.interact_pointer_pos();
+        if let Some(pt) = at.filter(|_| resp.drag_started()) {
+            self.menu_hold = Some(pt.y - last);
+        }
+        let low = plan.slot(n.saturating_sub(1) as f32).top();
+        let held = at
+            .zip(self.menu_hold)
+            .map(|(pt, grab)| (pt.y - grab).clamp(plan.slot(0.).top(), low));
+        let mut chosen = None;
+        if resp.drag_stopped() || at.is_none() {
+            if self.menu_hold.take().is_some() {
+                let near = ((last - plan.slot(0.).top()) / plan.step).round() as usize;
+                chosen = Some(near.min(n - 1)).filter(|k| *k != i);
+            }
+        }
+        let want = held.unwrap_or(slot.top());
+        let top = motion::follow(&ctx, id, want, if held.is_some() { 45. } else { 24. });
+        let tail = motion::follow(&ctx, id.with("tail"), want, 13.);
+        ctx.data_mut(|d| d.insert_temp(id.with("top"), top));
+        let far = (top - tail).abs();
+        let moves = held.is_some() || far > 3.;
+        if held.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        MenuDrop {
+            at: to(top),
+            tail: (far > 5.).then(|| {
+                // What is left behind gets smaller the farther the drop is.
+                let k = 1. - (far / (plan.step * 2.6)).min(1.) * 0.7;
+                Rect::from_center_size(to(tail).center(), slot.size() * vec2(k, k))
+            }),
+            lift: ctx.animate_bool_with_time(id.with("lift"), moves, 0.13),
+            to: chosen,
+        }
+    }
     fn menu(&mut self, ui: &mut egui::Ui, plan: &Plan, p: Palette) {
         let lang = self.state.lang;
         surface(ui.painter(), plan.menu, p, Surface::Card);
@@ -537,12 +590,16 @@ impl App {
             let order = self.state.menu();
             // The bright piece flows from the old entry to the new one.
             let here = order.iter().position(|n| nav(lang, *n).0 == self.page);
-            let pill = here.filter(|_| !self.menu_edit).map(|i| {
-                let id = egui::Id::new("menu-pill");
-                motion::glide(ui.ctx(), id, plan.slot(i as f32))
-            });
-            if let Some(pill) = pill {
-                pill_face(ui.painter(), pill, 19., p, true, 0.);
+            let here = here.filter(|_| !self.menu_edit);
+            let drop = here.map(|i| self.menu_drop(ui, plan, i, order.len()));
+            let pill = drop.as_ref().map(|d| d.at);
+            if let Some(d) = &drop {
+                if d.lift < 0.99 {
+                    pill_seen(ui.painter(), d.at, 19., p, true, 0., 1. - d.lift);
+                }
+                if let Some(i) = d.to {
+                    self.jump(nav(lang, order[i]).0);
+                }
             }
             for (i, n) in order.iter().enumerate() {
                 let (page, name, ico) = nav(lang, *n);
@@ -607,7 +664,8 @@ impl App {
                     grip_item(ui, r, name, ico, p, held, resp.hovered(), resp.has_focus());
                 } else {
                     let covered = pill.map_or(0., |pill| pill.intersect(r).height().max(0.));
-                    let lit = covered / r.height();
+                    let lifted = drop.as_ref().map_or(0., |d| d.lift);
+                    let lit = covered / r.height() * (1. - lifted);
                     let resp = rail_item(ui, r, *n, i, name, ico, p, lit);
                     if resp.0 {
                         self.jump(page);
@@ -620,6 +678,10 @@ impl App {
                         }
                     });
                 }
+            }
+            if let Some(d) = &drop {
+                let swell = 3. * d.lift;
+                drop_face(ui.painter(), d.at.expand(swell), d.tail, p, d.lift);
             }
         });
         if edit {

@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.27.0 · 2026-12-31 · A drop
+- The chosen entry of the menu is a drop now. It flows to the next one over the words, clear in the middle and bending them at its edge, and stays joined to the place it leaves. It can be held and dragged: the entry it is let go on opens.
+- Glass comes in three materials: water, glass and diamond. Water bends less and is clearer, diamond is cut in steps, bends a lot and splits light into colors that move with the pointer.
+- Fixed: the eighth entry of the menu now answers to its own key with the same movement as the others.
+
 ## 0.26.0 · 2026-12-31 · Places
 - Points for the rhythm game: pp for the best round of every rhythm, by how hard it is, how exact you are and how long your row is. Experience and a level for every round. A list of places that is new the moment a round ends, for everybody.
 - The server does not believe the app: it plays the round again from the presses. Automatic rhythms, maps of OSU and rhythms of others give pp, your own give experience only.

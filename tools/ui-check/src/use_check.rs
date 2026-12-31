@@ -822,6 +822,27 @@ fn game_skins(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.state.game.skins, ["", "", "", ""]);
 }
+/// The chosen piece of the menu is dragged to another entry.
+fn menu_drop(d: &mut Desk) {
+    let from = d.plan().slot(0.).center();
+    let to = d.plan().slot(3.).center();
+    d.key(Key::Num1);
+    d.settle();
+    let was = d.app.page.clone();
+    d.tick(0.05, vec![Input::PointerMoved(from)]);
+    d.tick(0.05, vec![pointer(from, true)]);
+    for i in 1..=10 {
+        d.tick(
+            0.05,
+            vec![Input::PointerMoved(from + (to - from) * (i as f32 / 10.))],
+        );
+    }
+    (0..12).for_each(|_| d.tick(0.05, vec![]));
+    assert_eq!(d.app.page, was, "nothing opens while it is held");
+    d.tick(0.05, vec![pointer(to, false)]);
+    d.settle();
+    assert_eq!(d.app.page, Page::Library);
+}
 /// The list of places: others see a name until one chooses more.
 fn places(d: &mut Desk) {
     use serde_json::json;
@@ -1779,6 +1800,7 @@ pub(super) fn run() {
             game_skins(&mut new());
             osu_maps(&mut new());
             places(&mut new());
+            menu_drop(&mut new());
             shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());

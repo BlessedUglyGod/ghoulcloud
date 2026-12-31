@@ -195,6 +195,8 @@ struct App {
     pending_cloud_delete: Option<String>,
     /// Edit Menu mode, and the entry that is being dragged with the pointer offset inside it.
     menu_edit: bool,
+    /// The chosen entry is held by the hand, so far below its upper edge.
+    menu_hold: Option<f32>,
     menu_drag: Option<(ghoulcloud::Nav, f32)>,
 
     status: String,
@@ -326,6 +328,7 @@ impl App {
             pending_playlist_delete: None,
             pending_cloud_delete: None,
             menu_edit: false,
+            menu_hold: None,
             menu_drag: None,
             status: String::new(),
             touched: 0.,

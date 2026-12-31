@@ -277,6 +277,23 @@ pub(super) fn over(paint: &Painter, r: Rect, p: Palette) {
     });
     paint.with_clip_rect(r).extend(shapes);
 }
+/// A number on its way to another one: `speed` is how much of the way it makes, 0 stands at once.
+pub(super) fn follow(ctx: &Context, id: Id, to: f32, speed: f32) -> f32 {
+    let pass = ctx.cumulative_pass_nr();
+    let dt = ctx.input(|i| i.stable_dt.min(0.05));
+    let still = speed <= 0. || state(ctx, |m| m.reduced);
+    let last = ctx.data(|d| d.get_temp::<(f32, u64)>(id));
+    let from = last
+        .filter(|(_, p)| p + 1 >= pass && !still)
+        .map_or(to, |l| l.0);
+    let left = (to - from) * (-dt * speed).exp();
+    let now = if left.abs() < 0.7 { to } else { to - left };
+    ctx.data_mut(|d| d.insert_temp(id, (now, pass)));
+    if now != to {
+        ctx.request_repaint();
+    }
+    now
+}
 /// A rectangle on its way to another one. The side in front hurries and the one behind follows, so
 /// it stretches like a drop.
 pub(super) fn glide(ctx: &Context, id: Id, to: Rect) -> Rect {
