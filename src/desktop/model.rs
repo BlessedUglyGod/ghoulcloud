@@ -50,6 +50,8 @@ enum Page {
     Rhythm,
     /// A shared rhythm with its marks and comments.
     Map(String),
+    /// Music from other services.
+    Transfer,
     /// Private messages: all conversations, and one of them.
     Talks,
     Talk(String),
@@ -213,6 +215,7 @@ struct App {
     /// The card settings the Discord thread knows.
     told: ghoulcloud::presence::Prefs,
     club: club_page::Club,
+    transfer: transfer_page::Transfer,
     atlas: atlas::Atlas,
     skins: dress::Skins,
     rhythm: game::Rhythm,
@@ -274,6 +277,7 @@ impl App {
         Self {
             told: state.discord.clone(),
             club: club_page::Club::default(),
+            transfer: transfer_page::Transfer::default(),
             atlas: atlas::Atlas::default(),
             skins: dress::Skins::default(),
             rhythm: game::Rhythm::default(),

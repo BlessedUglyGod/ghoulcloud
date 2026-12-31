@@ -295,7 +295,7 @@ impl App {
         self.social.draft.clear();
         self.open_page(Page::Track(id.into()));
     }
-    fn back_button(&mut self, ui: &mut egui::Ui, p: Palette) {
+    pub(super) fn back_button(&mut self, ui: &mut egui::Ui, p: Palette) {
         if button(ui, tr(self.state.lang, "Back", "Назад"), p, false).clicked() {
             let page = self.back.pop().unwrap_or(Page::Home);
             self.jump(page);

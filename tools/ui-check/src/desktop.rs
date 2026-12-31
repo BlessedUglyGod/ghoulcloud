@@ -70,6 +70,8 @@ mod atlas;
 mod club_page;
 #[path = "../../../src/desktop/dress.rs"]
 mod dress;
+#[path = "../../../src/desktop/transfer_page.rs"]
+mod transfer_page;
 mod player {
     pub struct Sound;
 }
@@ -367,6 +369,19 @@ impl App {
         self.engine.did(format!("delete {urn}"));
     }
     fn load_charts(&mut self) {}
+    fn load_transfer(&mut self) {}
+    fn save_transfer(&mut self) {
+        self.engine.did("lists saved");
+    }
+    fn take_lists(&mut self, _: Vec<PathBuf>) {}
+    fn pick_lists(&mut self) {
+        self.engine.did("pick lists");
+    }
+    fn paste_lists(&mut self) {}
+    fn start_transfer(&mut self, _: &egui::Context) {
+        self.engine.did("look for tracks");
+        self.transfer.going = Some(Arc::new(AtomicBool::new(true)));
+    }
     fn list_maps(&mut self) {}
     fn maps_for(&mut self, _: &Track) {}
     fn read_map(&self, r: &atlas::Row) -> Option<ghoulcloud::osu::Beat> {

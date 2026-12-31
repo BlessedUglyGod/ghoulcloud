@@ -69,6 +69,8 @@ mod mark;
 mod media;
 #[path = "desktop/motion.rs"]
 mod motion;
+#[path = "desktop/movers.rs"]
+mod movers;
 #[path = "desktop/pages.rs"]
 mod pages;
 #[path = "desktop/party.rs"]
@@ -104,6 +106,8 @@ mod theme;
 mod together_page;
 #[path = "desktop/track_rows.rs"]
 mod track_rows;
+#[path = "desktop/transfer_page.rs"]
+mod transfer_page;
 #[path = "desktop/transport.rs"]
 mod transport;
 #[path = "desktop/updater.rs"]

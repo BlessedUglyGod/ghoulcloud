@@ -17,7 +17,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does (0.27.0)
+## What it does (0.28.0)
 - Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
 - Music does not end: after the last result or the last track of a list the app goes on with similar ones, also while minimized.
 - Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.
@@ -29,6 +29,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - SoundCloud profiles: yours and other people's, with tracks, reposts, likes, playlists, followers and followings.
 - Listen together: one common queue for up to eight people, invitations from the app, by code or from Discord.
 - Rhythms of others for the same tracks, with half-star marks and comments, with or without a name. Stickers from any picture. Private messages. All of it is kept sealed on the sign-in server, whose owner holds the key.
+- Music from other services: a list in CSV, TXT or M3U, the data archive of Spotify, or pasted lines. The app looks for every track on SoundCloud and puts them into a playlist or the favorites.
 - Points (pp), a level and a list of places in the rhythm game. The server plays every round again from its presses. Others see your name, and your Discord or SoundCloud only if you choose so.
 - Maps of OSU that lie on your PC are offered for the track they belong to. The list of shared rhythms can be searched and sorted. A shared map of OSU is only named there, with its author and a link: the map itself stays with its author.
 - Ghosts in the rhythm game: play against your own best round, or send it to a friend as a file.

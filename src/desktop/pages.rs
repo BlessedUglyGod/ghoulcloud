@@ -61,6 +61,7 @@ impl App {
             Page::Feed => self.feed_page(ui, p),
             Page::Rhythm => self.rhythm_page(ui, p),
             Page::Map(id) => self.map_page(ui, p, &id),
+            Page::Transfer => self.transfer_page(ui, p),
             Page::Talks => self.talks_page(ui, p),
             Page::Talk(id) => self.talk_page(ui, p, &id),
             Page::Track(id) => self.track_page(ui, p, &id),
@@ -346,6 +347,18 @@ impl App {
         let l = self.state.lang;
         head(ui, p, tr(l, "Library", "Фонотека"), |ui| {
             self.add_files(ui, p, false);
+            let name = tr(l, "Move music here", "Перенести музыку");
+            if button(ui, name, p, false)
+                .on_hover_text(tr(
+                    l,
+                    "Likes and playlists from Spotify and other services",
+                    "Лайки и плейлисты из Spotify и других площадок",
+                ))
+                .clicked()
+            {
+                self.back.push(self.page.clone());
+                self.jump(Page::Transfer);
+            }
         });
         let any = self
             .state

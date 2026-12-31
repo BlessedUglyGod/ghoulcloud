@@ -12,6 +12,7 @@ pub mod rhythm;
 pub mod service;
 pub mod skin;
 pub mod together;
+pub mod transfer;
 pub mod update;
 
 use serde::{Deserialize, Serialize};

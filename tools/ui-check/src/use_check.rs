@@ -822,6 +822,57 @@ fn game_skins(d: &mut Desk) {
     d.settle();
     assert_eq!(d.app.state.game.skins, ["", "", "", ""]);
 }
+/// Lists from another service: searched, looked at, put where they belong.
+fn moving_music(d: &mut Desk) {
+    use ghoulcloud::transfer::{self, Got};
+    let l = d.app.state.lang;
+    sign_in(&mut d.app);
+    let text = "Track Name,Artist Name(s),Playlist Name\nNight Bus,Fixture,Road\nTram,Fixture,Road\nOdd,Nobody,Road\nLoved,Fixture,Loved\n";
+    d.app.lists_came(transfer::read(text, "x"));
+    d.settle();
+    assert_eq!(d.app.page, Page::Transfer);
+    press(d, "Look for the tracks", "Искать треки");
+    assert!(log(d).iter().any(|x| x == "look for tracks"));
+    let song = |title: &str| {
+        let mut t = Track::local(format!("C:/none/{title}.mp3").into());
+        t.id = format!("sc:soundcloud:tracks:{}", title.len());
+        t.artist = "Fixture".into();
+        t.source = Source::SoundCloud("https://soundcloud.com/a/b".into());
+        Box::new(t)
+    };
+    d.app
+        .row_came((0, 0), "Night Bus", Ok(Got::Found(song("Night Bus"), true)));
+    d.app
+        .row_came((0, 1), "Tram", Ok(Got::Found(song("Tram"), false)));
+    d.app.row_came((0, 2), "Odd", Ok(Got::Missing));
+    d.app.row_came((0, 2), "Another", Ok(Got::Waiting));
+    d.app
+        .row_came((1, 0), "Loved", Ok(Got::Found(song("Loved"), true)));
+    d.settle();
+    assert!(d.app.transfer.going.is_none(), "all were looked for");
+    // One by one: the second list goes into the favorites, an unsure track is accepted.
+    d.tap(d.uv_of(tr(l, "Into favorites", "В избранное"), 1).center());
+    d.settle();
+    press(d, "Have a look: 1", "Проверить: 1");
+    d.wheel(400.);
+    d.settle();
+    press(d, "This is it", "Это он");
+    d.wheel(-400.);
+    d.settle();
+    press(d, "Add: 3", "Добавить: 3");
+    let s = &d.app.state;
+    let road = s.playlists.iter().find(|q| q.name == "Road").unwrap();
+    assert_eq!(road.tracks.len(), 2);
+    assert!(s.liked.contains("sc:soundcloud:tracks:5") && s.liked.len() == 1);
+    assert_eq!(
+        (d.app.page.clone(), d.app.transfer.lists.len()),
+        (Page::Likes, 1)
+    );
+    assert_eq!(
+        d.app.transfer.lists[0].rows[0].title, "Odd",
+        "what was not found is still there"
+    );
+}
 /// The chosen piece of the menu is dragged to another entry.
 fn menu_drop(d: &mut Desk) {
     let from = d.plan().slot(0.).center();
@@ -1801,6 +1852,7 @@ pub(super) fn run() {
             osu_maps(&mut new());
             places(&mut new());
             menu_drop(&mut new());
+            moving_music(&mut new());
             shared_things(&mut new());
             discord_question(&mut new());
             updates(&mut new());

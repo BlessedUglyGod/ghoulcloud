@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.28.0 · 2026-12-31 · Moving in
+- Move music here from other services, in the Library: tables (CSV), text, M3U, the archive Spotify sends when you ask for your data, or lines from the clipboard. Several playlists in one file stay apart.
+- Every track is looked for on SoundCloud in the background, slowly, so that others can still search. The window can be minimized, and the app closed: it goes on where it stopped.
+- What was found for certain, what needs a look, and what is not there are listed apart. Each list becomes a playlist of its own or goes into the favorites on this PC. Nothing is liked on SoundCloud itself.
+
 ## 0.27.0 · 2026-12-31 · A drop
 - The chosen entry of the menu is a drop now. It flows to the next one over the words, clear in the middle and bending them at its edge, and stays joined to the place it leaves. It can be held and dragged: the entry it is let go on opens.
 - Glass comes in three materials: water, glass and diamond. Water bends less and is clearer, diamond is cut in steps, bends a lot and splits light into colors that move with the pointer.

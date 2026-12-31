@@ -400,6 +400,13 @@ impl eframe::App for App {
             if !maps.is_empty() {
                 self.take_maps(maps);
             }
+            let (lists, music): (Vec<_>, Vec<_>) = music.into_iter().partition(|f: &PathBuf| {
+                let end = f.extension().map(|e| e.to_string_lossy().to_lowercase());
+                end.is_some_and(|e| ["csv", "tsv", "txt", "json", "zip"].contains(&e.as_str()))
+            });
+            if !lists.is_empty() {
+                self.take_lists(lists);
+            }
             let (skins, music): (Vec<_>, Vec<_>) = music.into_iter().partition(|f| {
                 f.extension().is_some_and(|e| e == "osk") || f.join("skin.ini").is_file()
             });

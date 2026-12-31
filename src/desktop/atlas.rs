@@ -243,7 +243,7 @@ impl App {
             }
         }
     }
-    fn look_for_track(&mut self, words: &str) {
+    pub(super) fn look_for_track(&mut self, words: &str) {
         self.query = words.to_owned();
         self.back.push(self.page.clone());
         self.jump(Page::Search);
