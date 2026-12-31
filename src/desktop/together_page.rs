@@ -6,16 +6,25 @@ use ghoulcloud::together::{link, spaced, Add, Item, Op, Song};
 const LIST: usize = 200;
 
 impl App {
+    /// What is pressed here counts for the session. Who waits for others in a session of their own
+    /// still has the own music and the own queue.
     pub(super) fn in_room(&self) -> bool {
-        self.together.room.is_some()
+        self.together
+            .room
+            .as_ref()
+            .is_some_and(|r| !r.idle() || r.members.len() > 1 && !r.led_by(&self.together.id))
     }
     /// Once per frame: what the others did, and whether we are still who we were.
     pub(super) fn follow_party(&mut self, ctx: &egui::Context) {
-        let was = self.in_room();
+        let was = self.together.shared();
         self.together = self.party.view();
-        if was && !self.in_room() {
+        let is = self.together.shared();
+        if was && !is {
             // The deck is ours again and goes on with our own list.
             self.send_plan();
+        } else if !was && is && self.game.is_some() {
+            // The music belongs to everybody now, a round would stop and start it.
+            self.drop_game(ctx);
         }
         if let Some(why) = self.party.notice() {
             self.status = words(self.state.lang, &why);
@@ -123,7 +132,8 @@ impl App {
             p,
             tr(l, "Listen together", "Слушать вместе"),
             |ui| {
-                if self.in_room() && button(ui, tr(l, "Leave", "Выйти"), p, false).clicked() {
+                let room = view.room.is_some();
+                if room && button(ui, tr(l, "Leave", "Выйти"), p, false).clicked() {
                     self.party.ask(Op::Leave);
                 }
             },
@@ -200,6 +210,14 @@ impl App {
                     )
                 };
                 label(ui, hint, 13.5, p.soft);
+                if room.idle() && room.members.len() < 2 {
+                    let text = tr(
+                        l,
+                        "While you wait, your own music and queue go on. When somebody comes, the track that plays and the next three stay, and the queue belongs to everybody.",
+                        "Пока ты один, играет твоя музыка и твоя очередь. Когда кто-то зайдёт, останутся этот трек и три следующих, и очередь станет общей.",
+                    );
+                    label(ui, text, 14.5, p.text);
+                }
             });
         } else {
             panel(ui, p, |ui| {

@@ -140,7 +140,8 @@ impl App {
         !self.state.planned(&self.flow, 1).is_empty()
     }
     fn turn(&self) -> Option<u64> {
-        self.together.room.as_ref().map(|r| r.turn)
+        let room = self.together.room.as_ref();
+        room.filter(|r| !r.idle()).map(|r| r.turn)
     }
     pub(super) fn next(&mut self) {
         if let Some(turn) = self.turn() {

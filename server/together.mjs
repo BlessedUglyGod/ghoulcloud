@@ -156,6 +156,17 @@ export function together(o) {
   }
 
   const ops = {
+    /** The first one waited alone with their own music. Now that somebody came it goes on for all, with a few tracks after it. */
+    host(room, b, user) {
+      if (room.turn || Object.keys(room.members)[0] !== user) return;
+      if (!at(b.ms, 86_400_000) || !Number.isInteger(b.when) || !Array.isArray(b.after) || b.after.length > 3) throw bad();
+      const [t, after] = [track(b.track), b.after.map(track)];
+      // When it was there, by our clock. A guess of the app, so not far from now.
+      const since = Math.min(now(), Math.max(b.when, now() - 5000));
+      room.turn = 1;
+      room.now = { track: t, playing: b.playing === true, at: b.ms, since };
+      room.queue = after.map((x) => ({ key: ++room.keys, auto: true, track: x }));
+    },
     add(room, b) {
       if (!Array.isArray(b.items) || !b.items.length || b.items.length > 20) throw bad();
       const items = b.items.map((i) => {

@@ -76,6 +76,8 @@ impl Party {
             short: None,
             sought: None,
             touched: Instant::now(),
+            offered: None,
+            explained: false,
         };
         let thread = thread::Builder::new()
             .name("party".into())
@@ -148,6 +150,9 @@ struct Worker {
     sought: Option<u64>,
     /// When this listener last did something in the session.
     touched: Instant,
+    /// When the own music was last offered to those who came, and whether a file was explained.
+    offered: Option<Instant>,
+    explained: bool,
 }
 impl Worker {
     fn run(mut self) {
@@ -177,6 +182,7 @@ impl Worker {
                 Ok(Msg::Answer(kind, answer)) => self.answer(kind, answer),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
+            self.offer();
             self.follow();
             self.look_for_more();
         }
@@ -279,9 +285,16 @@ impl Worker {
     }
     /// What is known now. Takes the deck over for a session and gives it back after one.
     fn settle(&mut self, view: View) {
-        let (was, is) = (self.view.room.is_some(), view.room.is_some());
+        // Who waits alone keeps the own music. The session takes the deck with its first track.
+        let (was, is) = (self.view.shared(), view.shared());
+        if view.room.is_none() {
+            (self.offered, self.explained) = (None, false);
+        }
         if !was && is {
-            self.follower = Follower::default();
+            self.follower = match &view.room {
+                Some(r) if self.plays_already(r) => Follower::going(r),
+                _ => Follower::default(),
+            };
             self.heard.clear();
             (self.short, self.sought) = (None, None);
             self.touched = Instant::now();
@@ -305,6 +318,53 @@ impl Worker {
                 (self.wake)();
             }
         }
+    }
+    /// The deck is where the session is: then it was our music, and it is not interrupted.
+    fn plays_already(&self, room: &ghoulcloud::together::Room) -> bool {
+        let Some(c) = &room.now else { return false };
+        let d = self.hand.deck();
+        let same = d.track.map(|t| t.id) == c.track.track().map(|t| t.id);
+        let server = self.clock.now(self.began.elapsed().as_millis() as u64);
+        let run = if c.playing {
+            server.saturating_sub(c.since)
+        } else {
+            0
+        };
+        let here = self.hand.now().at.as_millis() as u64;
+        same && d.playing == c.playing && here.abs_diff(c.at + run) < 3000
+    }
+    /// Somebody came to the session of this listener: what plays here goes on for all.
+    fn offer(&mut self) {
+        let Some(room) = &self.view.room else { return };
+        if !room.idle() || room.members.len() < 2 || !room.led_by(&self.view.id) {
+            return;
+        }
+        if self
+            .offered
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(4))
+        {
+            return;
+        }
+        let d = self.hand.deck();
+        // A stream that is still on its way has no place to tell yet.
+        let Some(t) = d.track.as_ref().filter(|_| d.over.is_none() && !d.loading) else {
+            return;
+        };
+        let Some(track) = Song::of(t) else {
+            if !std::mem::replace(&mut self.explained, true) {
+                self.say("Others cannot hear a file from this PC, the session starts with your next SoundCloud track".into());
+            }
+            return;
+        };
+        let op = Op::Host {
+            track,
+            ms: d.position().as_millis() as u64,
+            when: self.clock.now(self.began.elapsed().as_millis() as u64),
+            playing: d.playing,
+            after: d.next.iter().filter_map(Song::of).collect(),
+        };
+        self.offered = Some(Instant::now());
+        self.ask(op);
     }
     /// The list runs out: the first of the listeners finds similar tracks for everybody, the next
     /// one only when that brought nothing. Who has not touched the session for hours does not.
@@ -384,7 +444,7 @@ impl Worker {
         }
     }
     fn follow(&mut self) {
-        let Some(room) = self.view.room.clone() else {
+        let Some(room) = self.view.room.clone().filter(|r| !r.idle()) else {
             return;
         };
         let now = Instant::now();

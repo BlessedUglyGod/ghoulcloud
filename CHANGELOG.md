@@ -2,6 +2,11 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.29.0 · 2026-12-31 · While you wait
+- Starting a session does not touch your music any more. While you are alone in it, your track and your own queue go on, and all buttons are yours.
+- When the first friend comes, the track that plays goes on without a break. Your next three tracks stay, and from then on the queue belongs to everybody.
+- A file from your PC cannot be heard by others: it plays on for you, and the session starts with your next SoundCloud track.
+
 ## 0.28.0 · 2026-12-31 · Moving in
 - Move music here from other services, in the Library: tables (CSV), text, M3U, the archive Spotify sends when you ask for your data, or lines from the clipboard. Several playlists in one file stay apart.
 - Every track is looked for on SoundCloud in the background, slowly, so that others can still search. The window can be minimized, and the app closed: it goes on where it stopped.

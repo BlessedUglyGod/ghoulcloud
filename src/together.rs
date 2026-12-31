@@ -113,7 +113,21 @@ pub struct View {
     #[serde(default)]
     pub mail: u32,
 }
+impl Room {
+    /// Nothing common was played yet: everybody still hears their own music.
+    pub fn idle(&self) -> bool {
+        self.turn == 0
+    }
+    /// The one who opened it, or who is there the longest.
+    pub fn led_by(&self, id: &str) -> bool {
+        self.members.first().is_some_and(|m| m.id == id)
+    }
+}
 impl View {
+    /// The deck belongs to the session.
+    pub fn shared(&self) -> bool {
+        self.room.as_ref().is_some_and(|r| !r.idle())
+    }
     /// Takes an answer. One that is older than what is known already is thrown away.
     pub fn take(&mut self, mut new: View) {
         if let (Some(old), Some(room)) = (&self.room, &mut new.room) {
@@ -169,6 +183,15 @@ pub enum Op {
         code: String,
     },
     Leave,
+    /// Somebody came to the one who waited: what plays there, and the few tracks after it.
+    Host {
+        track: Song,
+        ms: u64,
+        /// The server's time at which it was there.
+        when: u64,
+        playing: bool,
+        after: Vec<Song>,
+    },
     Call {
         id: String,
     },
@@ -324,6 +347,14 @@ impl Default for Follower {
     }
 }
 impl Follower {
+    /// For the one whose music it was: this turn plays here already, nothing is loaded anew.
+    pub fn going(room: &Room) -> Self {
+        Self {
+            turn: Some(room.turn),
+            jump: room.jump,
+            ..Self::default()
+        }
+    }
     fn order(&mut self, now: Instant) {
         self.ordered = Some(now);
         self.learns = true;
@@ -573,6 +604,27 @@ mod tests {
             })
             .into();
         r
+    }
+    #[test]
+    fn the_music_of_the_one_who_waited_is_not_loaded_again() {
+        let r = two(room(1, true, 42_000, 10_000));
+        assert!(!r.idle() && room(0, true, 0, 0).idle());
+        assert!(r.led_by("a") && !r.led_by("b"));
+        let now = Instant::now();
+        let mut f = Follower::going(&r);
+        for s in 0..20 {
+            // A quarter of a second ahead: met by speed, never by a jump.
+            let act = f.step(
+                &r,
+                deck(true, 42_250 + s * 100),
+                10_000 + s * 100,
+                now + ms(s * 100),
+            );
+            assert!(matches!(act, None | Some(Act::Nudge(_))), "{act:?}");
+        }
+        // Anybody else loads it.
+        let act = Follower::default().step(&r, DeckNow::default(), 10_000, now);
+        assert!(matches!(act, Some(Act::Prepare { .. })), "{act:?}");
     }
     fn held(ready: bool) -> DeckNow {
         held_at(ready, 0)

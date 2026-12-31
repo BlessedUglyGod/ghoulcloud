@@ -1,4 +1,4 @@
-# NullCloud 0.28.0 · Project map
+# NullCloud 0.29.0 · Project map
 
 A native Windows music player in Rust with egui. No WebView. Start with the row you need, not with the whole tree.
 

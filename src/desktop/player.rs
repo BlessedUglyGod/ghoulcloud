@@ -42,6 +42,8 @@ pub(super) struct Deck {
     pub over: Option<bool>,
     /// The sound is here and waits for Play.
     pub ready: bool,
+    /// The first tracks of the list behind it that others could hear as well.
+    pub next: Vec<Track>,
     base: Duration,
     since: Option<Instant>,
 }
@@ -596,6 +598,7 @@ impl Worker {
                 self.behind = behind;
                 self.repeat = repeat;
                 self.endless = endless;
+                self.publish();
             }
             Cmd::Similar(seed, found) => {
                 let now = self.deck.track.as_ref().is_some_and(|t| t.id == seed);
@@ -798,6 +801,7 @@ impl Worker {
             base: at,
             since: play.then(Instant::now),
             over: None,
+            next: vec![],
             ready: true,
         };
         self.tell();
@@ -897,6 +901,8 @@ impl Worker {
     fn publish(&self) {
         if let Ok(mut d) = self.shared.lock() {
             *d = self.deck.clone();
+            let cloud = |t: &&Track| matches!(t.source, Source::SoundCloud(_));
+            d.next = self.ahead.iter().filter(cloud).take(3).cloned().collect();
         }
     }
     fn tell(&self) {

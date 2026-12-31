@@ -1336,6 +1336,25 @@ fn together(d: &mut Desk) {
         })
     );
     assert_eq!(d.app.page, Page::Together);
+    // Alone in a session of one's own nothing changes: the own list, the own buttons.
+    let mut alone = sample_room();
+    let me = alone.id.clone();
+    if let Some(r) = &mut alone.room {
+        (r.turn, r.now, r.queue) = (0, None, Some(vec![]));
+        r.members.retain(|m| m.id == me);
+        assert_eq!(r.members.len(), 1);
+    }
+    *d.app.party.view.borrow_mut() = Arc::new(alone);
+    d.settle();
+    let many = d.app.party.asked.borrow().len();
+    let own = d.app.state.tracks.clone();
+    d.app.start(&own, 0);
+    d.app.next();
+    d.settle();
+    assert!(!d.app.in_room() && d.app.party.asked.borrow().len() == many);
+    assert!(log(d).iter().any(|x| x.starts_with("load ")));
+    press(d, "Leave", "Выйти");
+    assert_eq!(asked(d), Some(Op::Leave));
     // In the session: the buttons and the rows speak to everybody, the own queue stays as it was.
     *d.app.party.view.borrow_mut() = Arc::new(sample_room());
     d.settle();

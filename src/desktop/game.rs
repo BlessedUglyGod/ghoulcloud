@@ -800,6 +800,14 @@ impl App {
             rank: self.club.rank.as_ref().map(|r| r.line()),
         }));
     }
+    /// Without a word to the deck: it is not ours any more.
+    pub(super) fn drop_game(&mut self, ctx: &egui::Context) {
+        let Some(g) = self.game.take() else { return };
+        self.discord.round(None);
+        if !g.was_full {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+    }
     fn leave_game(&mut self, ctx: &egui::Context) {
         let Some(g) = self.game.take() else { return };
         self.discord.round(None);

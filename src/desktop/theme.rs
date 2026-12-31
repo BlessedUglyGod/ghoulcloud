@@ -85,7 +85,11 @@ pub(super) fn words(lang: Language, s: &str) -> String {
     if lang != Language::Russian {
         return s.to_owned();
     }
-    const KNOWN: [(&str, &str); 71] = [
+    const KNOWN: [(&str, &str); 72] = [
+        (
+            "Others cannot hear a file from this PC, the session starts with your next SoundCloud track",
+            "Файл с этого ПК другу не слышно, общий сеанс начнётся с твоего следующего трека SoundCloud.",
+        ),
         (
             "This part is switched off for now",
             "Эта часть сейчас отключена.",

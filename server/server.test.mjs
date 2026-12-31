@@ -312,6 +312,20 @@ test('together: one queue, one clock, both change it', async (t) => {
   assert.equal((await a('failed', { turn: r.turn })).room.now.track.title, 'Song 3');
   assert.equal((await b('failed', { turn: r.turn })).room.now.track.title, 'Song 2');
 });
+test('together: the music of the one who waits goes on', async (t) => {
+  const { a, b } = await pair(t);
+  const code = (await a('open')).room.code;
+  let v = await a('hello');
+  assert.deepEqual([v.room.turn, v.room.now, v.room.queue], [0, null, []]);
+  await b('join', { code });
+  const mine = { track: song(1), ms: 42_000, when: v.now, playing: true, after: [song(2), song(3), song(4)] };
+  assert.equal((await b('host', mine)).room.turn, 0, 'only the first one');
+  assert.equal((await a('host', { ...mine, after: [2, 3, 4, 5].map(song) })).status, 400);
+  v = await a('host', mine);
+  assert.deepEqual([v.room.turn, v.room.now.track.urn, v.room.now.at, v.room.now.playing, v.room.now.hold], [1, song(1).urn, 42_000, true, false]);
+  assert.deepEqual(v.room.queue.map((i) => i.track.urn), [2, 3, 4].map((n) => song(n).urn));
+  assert.equal((await a('host', { ...mine, track: song(9) })).room.now.track.urn, song(1).urn, 'once');
+});
 test('together: a common start', async (t) => {
   const { s, a, b } = await pair(t);
   const { room } = await a('open', { name: 'ann' });
