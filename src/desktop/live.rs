@@ -355,6 +355,28 @@ impl rodio::Source for Live {
         None
     }
 }
+/// The whole track in memory as one quiet channel, to find its beats. Nobody hears it or keeps it.
+pub(super) fn whole(list: Arc<Playlist>) -> Result<(Vec<f32>, u32), String> {
+    let seconds = list.length();
+    let l = Live::open(list, 0.)?;
+    let n = l.channels as usize;
+    let by = (l.rate as f32 / 22_050.).round().max(1.) as usize;
+    let (mut out, mut left) = (vec![], vec![]);
+    for v in l.rx.iter() {
+        left.extend(v);
+        let full = left.len() / (n * by) * n * by;
+        let part = left.drain(..full).collect::<Vec<f32>>();
+        out.extend(
+            part.chunks(n * by)
+                .map(|c| c.iter().sum::<f32>() / c.len() as f32),
+        );
+    }
+    let rate = l.rate / by as u32;
+    if l.broken.load(Ordering::Acquire) || (out.len() as f32) < (seconds - 2.) * rate as f32 {
+        return Err("Could not reach SoundCloud".into());
+    }
+    Ok((out, rate))
+}
 /// Real pieces, decoded as fast as they come, never played: seconds of sound from two places.
 pub(super) fn measure(list: Arc<Playlist>) -> Result<String, String> {
     let whole = list.length();

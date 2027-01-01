@@ -1,6 +1,6 @@
 //! What the rhythm game needs from the disk: the sound of a music file, its words, the charts.
 use super::*;
-use ghoulcloud::rhythm::{Chart, Ear, Maker};
+use ghoulcloud::rhythm::{Chart, Ear, Maker, HEARD};
 use rodio::Source as _;
 
 /// Longer ones are sets and shows. One channel at half the rate is all that is needed to hear beats.
@@ -112,12 +112,40 @@ impl App {
             })));
         });
     }
-    /// A track of SoundCloud: the picture of its loudness is all there is to go by.
+    /// A track of SoundCloud: its stream is heard in memory, once for every start of the app.
     fn look_at(&mut self, t: &Track) {
         let there = |c: &Chart| c.track == t.id && c.maker == Maker::Auto && !c.hits.is_empty();
-        if self.rhythm.charts.iter().any(there) {
+        if !self.state.game.cloud || self.rhythm.charts.iter().any(there) {
             return;
         }
+        if !self.rhythm.tried.contains(&t.id) {
+            self.rhythm.tried.push(t.id.clone());
+            if t.seconds.is_some_and(|s| s <= MOST.as_secs()) {
+                self.rhythm.busy = Some(t.id.clone());
+                let (t, tx) = (t.clone(), self.sender.clone());
+                thread::spawn(move || {
+                    let list = api::stream(&t).ok().map(Arc::new);
+                    let heard = list.and_then(|l| live::whole(l).ok());
+                    let heard = heard.and_then(|(v, rate)| {
+                        let ear = Ear::listen(&v, rate, &|| true)?;
+                        let chart = ear.chart();
+                        Some((ear, chart))
+                    });
+                    let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
+                        if app.rhythm.busy.as_ref() == Some(&t.id) {
+                            app.rhythm.busy = None;
+                        }
+                        if let Some((ear, (bpm, hits))) = heard.filter(|h| h.1 .1.len() >= 8) {
+                            app.heard_all(&t, ear, bpm, hits);
+                        }
+                    })));
+                });
+            }
+        }
+        if self.rhythm.busy.as_ref() == Some(&t.id) {
+            return;
+        }
+        // It could not be heard: the picture of its loudness tells the beat at least.
         let (Some(Some(wave)), Some(s)) = (self.social.waves.get(&t.id).cloned(), t.seconds) else {
             return;
         };
@@ -147,8 +175,13 @@ impl App {
         if self.rhythm.ears.len() > 4 {
             self.rhythm.ears.remove(0);
         }
-        let auto = |c: &Chart| c.track == t.id && c.maker == Maker::Auto;
-        if self.rhythm.charts.iter().any(auto) {
+        let auto = |c: &&mut Chart| c.track == t.id && c.maker == Maker::Auto;
+        if let Some(c) = self.rhythm.charts.iter_mut().find(auto) {
+            // Found by an older way of hearing, or a track of SoundCloud from the last time.
+            if (c.heard < HEARD || c.hits.is_empty()) && hits.len() >= 8 {
+                (c.bpm, c.hits, c.heard) = (bpm, hits, HEARD);
+                self.save_charts();
+            }
             return;
         }
         if hits.len() < 8 {
@@ -168,6 +201,8 @@ impl App {
             maker: Maker::Auto,
             bpm,
             hits,
+            heard: HEARD,
+            of: matches!(t.source, Source::SoundCloud(_)).then(|| Box::new(t.clone())),
             ..Chart::default()
         });
         self.save_charts();

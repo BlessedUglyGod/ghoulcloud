@@ -1,7 +1,7 @@
 // What listeners make and say: rhythms for the game, marks and comments on them, stickers, messages.
 // No music is here and nothing from SoundCloud: a rhythm is a list of moments. Every row is sealed.
 import { Stop } from './core.mjs';
-import { fill, GAP, judge, kept, levelOf, points, total } from './judge.mjs';
+import { GAP, judge, levelOf, moments, points, total } from './judge.mjs';
 
 const MAPS = 60; // of one person
 const HITS = 6000;
@@ -353,6 +353,7 @@ export function club(o) {
       const times = r.circles.map((c) => c.ms);
       // What it was played on, and whether it can count. Rhythms of one's own give experience only.
       let key = null;
+      const apart = times.every((t, i) => !i || t - times[i - 1] >= GAP[b.level]);
       const m = b.map ? await get(`map:${isId(b.map) ? b.map : '-'}`) : null;
       const osu = m?.osu?.map ?? b.osu;
       if (num(osu, 4_000_000_000) && osu > 0) {
@@ -363,11 +364,10 @@ export function club(o) {
         if (!known) await put(`beat:${osu}`, mine);
         if (!known || known === mine) key = `osu:${osu}`;
       } else if (m) {
-        const same = kept(fill(unpack(await get(`hits:${m.id}`)), b.level, m.bpm), b.level).map((h) => h[0]);
-        if (same.length === times.length && same.every((t, i) => t === times[i]) && (m.by !== id || m.maker !== 'Own')) key = `${m.id}:${b.level}`;
+        const known = moments(unpack(await get(`hits:${m.id}`)), m.bpm);
+        if (apart && times.every((t) => known.has(t)) && (m.by !== id || m.maker !== 'Own')) key = `${m.id}:${b.level}`;
       } else if (['Auto', 'Tempo', 'Theirs'].includes(b.maker)) {
-        const gap = GAP[b.level];
-        if (times.every((t, i) => !i || t - times[i - 1] >= gap)) key = `${await songOf(b)}:${b.level}`;
+        if (apart) key = `${await songOf(b)}:${b.level}`;
       }
       const pp = key ? points(r) : 0;
       const old = row.best.find((x) => x.k === key);

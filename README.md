@@ -17,7 +17,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does (0.32.0)
+## What it does (0.33.0)
 - Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
 - Music does not end: after the last result or the last track of a list the app goes on with similar ones, also while minimized.
 - Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.

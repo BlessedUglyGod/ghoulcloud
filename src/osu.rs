@@ -380,12 +380,16 @@ mod tests {
                 let at = (h.ms as i32 + want + 12) / 10;
                 flux[at as usize] = 5.;
             }
-            let ear = Ear { flux };
+            let ear = Ear {
+                flux,
+                ..Ear::default()
+            };
             assert!((ear.align(&hits) - want).abs() <= 10, "{want}");
         }
         assert_eq!(
             Ear {
-                flux: vec![1.; 7000]
+                flux: vec![1.; 7000],
+                ..Ear::default()
             }
             .align(&hits),
             0

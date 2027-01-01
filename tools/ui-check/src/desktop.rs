@@ -447,7 +447,10 @@ impl App {
         let flux = (0..6000)
             .map(|i| if i % 50 == 1 { 9. } else { 0.1 })
             .collect();
-        let ear = Ear { flux };
+        let ear = Ear {
+            flux,
+            ..Ear::default()
+        };
         let (bpm, hits) = ear.chart();
         self.rhythm.ears.push((t.id.clone(), Arc::new(ear)));
         self.rhythm.charts.push(Chart {

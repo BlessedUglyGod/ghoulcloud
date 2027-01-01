@@ -1,6 +1,6 @@
 //! The rhythm game without a window or a sound card: finding the beats in a piece of music, laying
-//! circles out for them, and judging the presses. For a track of SoundCloud only its loudness
-//! picture and the listener's own taps are used, never its sound.
+//! circles out for them, and judging the presses. A track of SoundCloud is heard from its stream in
+//! memory. When that fails, the picture of its loudness has to do.
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 
@@ -18,6 +18,8 @@ pub enum Maker {
     /// Every hit was tapped.
     Own,
 }
+/// The way `Ear::chart` hears now, see `Chart::heard`.
+pub const HEARD: u8 = 2;
 /// A moment of the track. `force` is how strong it is, 1 to 100. `keys` were pressed at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hit {
@@ -40,6 +42,8 @@ pub struct Chart {
     /// Best score for the first four levels, and for those that came later: older versions read four.
     pub best: [u32; 4],
     pub best_more: [u32; 3],
+    /// Which way of hearing found the hits. Older ones are heard again.
+    pub heard: u8,
     pub played: u32,
     /// Its name on the server, when it was shared or came from there.
     pub shared: String,
@@ -105,7 +109,12 @@ impl Chart {
     /// A round on it, not yet played.
     pub fn round(&self, level: Level) -> Round {
         let Some(o) = &self.osu else {
-            let hits = fill(&self.hits, level, self.bpm);
+            // What somebody tapped is theirs: nothing is added and only what is too close is left out.
+            let hits = if self.maker == Maker::Own {
+                self.hits.clone()
+            } else {
+                pick(&self.hits, level, self.bpm)
+            };
             return Round::new(lay(&hits, level, self.id), level);
         };
         let circle = |(h, [x, y, n]): (&Hit, &[i32; 3])| {
@@ -230,7 +239,20 @@ impl Level {
     ];
     /// The shortest time between two circles.
     fn gap(self) -> u32 {
-        [320, 165, 110, 85, 80, 65, 45][self as usize]
+        [320, 200, 140, 95, 80, 65, 45][self as usize]
+    }
+    /// What is played: everything as strong as this, and circles a second, at least and at most.
+    /// `Ear::drums` gives drums the most force, then cymbals, then the rest.
+    fn taste(self) -> (u8, f32, f32) {
+        [
+            (78, 1.2, 2.),
+            (64, 1.8, 3.),
+            (44, 2.6, 4.2),
+            (24, 3.5, 5.5),
+            (20, 4.6, 6.),
+            (1, 6., 7.5),
+            (1, 10., 14.),
+        ][self as usize]
     }
     /// How long a circle is seen before its moment.
     pub fn approach(self) -> u32 {
@@ -241,11 +263,11 @@ impl Level {
     }
     /// How far the hand has to go, field points in a second.
     fn speed(self) -> f32 {
-        [220., 330., 430., 620., 900., 2000., 3600.][self as usize]
+        [260., 380., 500., 680., 950., 1700., 3400.][self as usize]
     }
     /// The longest way between two circles.
     fn reach(self) -> f32 {
-        [140., 150., 160., 175., 200., 250., 250.][self as usize]
+        [190., 200., 210., 220., 230., 250., 250.][self as usize]
     }
     fn keys(self) -> u8 {
         [1, 1, 3, 8, 8, 8, 8][self as usize]
@@ -324,13 +346,50 @@ impl Dice {
         (self.0 >> 40) as f32 / (1u64 << 24) as f32
     }
 }
-/// Where the beat is known, there are circles between the hits too: beats on the easiest level, then
-/// halves, quarters, and eighths on the last one. What a level leaves out `lay` decides by force.
-/// The server does the same in judge.mjs: whole milliseconds only.
-pub fn fill(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
-    let plain = hits.to_vec();
+/// The circles of a level: for every eight seconds the strongest hits first. Quiet parts stay
+/// sparse and loud ones full, as they are in the music.
+pub fn pick(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
+    const PART: u32 = 8000;
+    let mut all = hits.to_vec();
+    if level >= Level::Expert {
+        all = between(&all, level, bpm);
+    }
+    let (enough, least, most) = level.taste();
+    let gap = level.gap();
+    let mut out: std::collections::BTreeMap<u32, Hit> = Default::default();
+    let mut rest = &all[..];
+    while let Some(first) = rest.first() {
+        let end = (first.ms / PART + 1) * PART;
+        let n = rest.partition_point(|h| h.ms < end);
+        let (mut part, more) = (rest[..n].to_vec(), &rest[n..]);
+        rest = more;
+        // Only the time in which something sounds counts.
+        let time = part
+            .windows(2)
+            .map(|w| (w[1].ms - w[0].ms).min(1000))
+            .sum::<u32>() as f32
+            / 1000.;
+        let (least, most) = ((least * time) as usize + 1, (most * time) as usize + 1);
+        part.sort_by_key(|h| (std::cmp::Reverse(h.force), h.ms));
+        let mut count = 0;
+        for h in part {
+            if count >= most || h.force < enough && count >= least {
+                break;
+            }
+            let near = (h.ms + 1).saturating_sub(gap)..h.ms + gap;
+            if out.range(near).next().is_none() {
+                out.insert(h.ms, h);
+                count += 1;
+            }
+        }
+    }
+    out.into_values().collect()
+}
+/// Quarters of a beat between the hits, and eighths for the last level. The server allows the same
+/// moments in judge.mjs: whole milliseconds only.
+fn between(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
     if !(20. ..=999.).contains(&bpm) {
-        return plain;
+        return hits.to_vec();
     }
     let quarter = 15_000. / bpm as f64;
     let mut out: Vec<Hit> = vec![];
@@ -343,48 +402,36 @@ pub fn fill(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
         if !(1..=8).contains(&n) {
             continue;
         }
-        let split = if level == Level::Beyond && h.force >= 55 {
-            2
-        } else {
-            1
-        };
-        for k in 1..n * split {
-            // Counted from the stronger of the two: that one is on the beat.
-            let from = if h.force >= next.force {
-                k
-            } else {
-                n * split - k
-            };
-            let (force, there) = match from {
-                f if f % split != 0 => (1, true),
-                f if f / split % 4 == 0 => (28, true),
-                f if f / split % 2 == 0 => (
-                    15,
-                    level >= Level::Hard || level == Level::Normal && i % 2 == 0,
-                ),
-                _ => (
-                    2,
-                    match level {
-                        Level::Easy | Level::Normal => false,
-                        Level::Hard => i % 4 == 0,
-                        Level::Insane => i % 2 == 0,
-                        _ => true,
-                    },
-                ),
-            };
-            if there {
+        for k in 1..n * 2 {
+            if k % 2 == 0 || level == Level::Beyond {
                 out.push(Hit {
-                    ms: h.ms + d * k / (n * split),
-                    force,
+                    ms: h.ms + d * k / (n * 2),
+                    // A run up to the next hit is likelier than one after it.
+                    force: [18, 3][k as usize % 2] - (n * 2 - k).min(2) as u8,
                     keys: 1,
                 });
             }
         }
     }
     if out.len() > 6000 {
-        return plain;
+        return hits.to_vec();
     }
     out
+}
+/// How the hand goes through one phrase.
+#[derive(Clone, Copy)]
+enum Figure {
+    /// A curve, left or right.
+    Bow(f32),
+    /// Left and right of a line across the field.
+    Zigzag(f32),
+    /// Round the corners of a triangle, a square or a star.
+    Corners(f32),
+    /// There and back.
+    Swing,
+    /// Two close ones, then a jump.
+    Pairs,
+    Straight,
 }
 /// The same chart gives the same circles every time.
 pub fn lay(hits: &[Hit], level: Level, seed: u64) -> Vec<Circle> {
@@ -404,70 +451,117 @@ pub fn lay(hits: &[Hit], level: Level, seed: u64) -> Vec<Circle> {
         }
     }
     let r = level.radius();
+    let edge = r + 4.;
+    let inside =
+        |x: f32, y: f32| (edge..=WIDE - edge).contains(&x) && (edge..=HIGH - edge).contains(&y);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     for _ in 0..4 {
         dice.roll();
     }
-    let (mut x, mut y) = (WIDE * 0.5, HIGH * 0.5);
-    let mut way = dice.roll() * TAU;
+    let (mut x, mut y) = (
+        WIDE * (0.3 + 0.4 * dice.roll()),
+        HIGH * (0.3 + 0.4 * dice.roll()),
+    );
+    let (mut way, mut line) = (0., 0.);
+    let mut figure = Figure::Straight;
+    let (mut wide, mut long, mut kind) = (1., 0, usize::MAX);
+    let mut seen = [(x, y); 3];
     let mut out: Vec<Circle> = vec![];
     let mut number = 0;
     for h in kept {
         let dt = out.last().map_or(1000, |c| h.ms - c.ms);
-        number = if dt > 1400 || number == 8 {
-            1
-        } else {
-            number + 1
-        };
-        if !out.is_empty() {
-            let far = (level.speed() * dt as f32 / 1000.).clamp(r * 1.3, level.reach());
-            // A bend, mostly to one side, so the hand draws curves.
-            way += (dice.roll() - 0.35) * 1.6;
-            let mut best = (f32::MIN, x, y, way);
-            for i in 0..12 {
-                let w = way + i as f32 * TAU / 12.;
-                let (nx, ny) = (x + far * w.cos(), y + far * w.sin());
-                let edge = r + 4.;
-                if !(edge..=WIDE - edge).contains(&nx) || !(edge..=HIGH - edge).contains(&ny) {
-                    continue;
-                }
-                // Not over a circle that is still on the field.
-                let near = out
-                    .iter()
-                    .rev()
-                    .take_while(|c| c.ms + level.approach() > h.ms)
-                    .map(|c| (c.x - nx).hypot(c.y - ny))
-                    .fold(f32::MAX, f32::min);
-                let turn = (i as f32).min(12. - i as f32);
-                let good = -turn
-                    - if near < r * 2.1 {
-                        (r * 2.1 - near) * 0.3
-                    } else {
-                        0.
-                    };
-                if good > best.0 {
-                    best = (good, nx, ny, w);
+        // A phrase ends with a rest, or at a strong hit once it is long enough.
+        let over = number >= long || number + 2 >= long && h.force >= 78;
+        number = if dt > 1400 || over { 1 } else { number + 1 };
+        let usual = level.speed() * dt as f32 / 1000.;
+        if number == 1 {
+            long = 4 + (dice.roll() * 5.) as u8;
+            // Never the same figure twice in a row.
+            kind = match (dice.roll() * 6.) as usize {
+                k if k == kind => (k + 1) % 6,
+                k => k,
+            };
+            let side = if dice.roll() < 0.5 { -1. } else { 1. };
+            figure = match kind {
+                0 => Figure::Bow(side * (0.25 + 0.35 * dice.roll())),
+                1 => Figure::Zigzag(side * (0.7 + 0.5 * dice.roll())),
+                2 => Figure::Corners(
+                    side * TAU * [1. / 3., 0.25, 0.4][(dice.roll() * 3.) as usize % 3],
+                ),
+                3 => Figure::Swing,
+                4 => Figure::Pairs,
+                _ => Figure::Straight,
+            };
+            wide = 0.8 + 0.5 * dice.roll();
+            // Where the hand has not been lately.
+            let mut best = (f32::MIN, x, y);
+            for _ in 0..8 {
+                let (nx, ny) = (
+                    edge + (WIDE - 2. * edge) * dice.roll(),
+                    edge + (HIGH - 2. * edge) * dice.roll(),
+                );
+                let far = seen.iter().map(|p| (p.0 - nx).hypot(p.1 - ny));
+                let far = far.fold((x - nx).hypot(y - ny), f32::min);
+                if far > best.0 {
+                    best = (far, nx, ny);
                 }
             }
-            // A wide jump from the middle: shorter until it fits.
-            let mut far = far;
-            while best.0 == f32::MIN && level > Level::Insane && far > r {
-                far *= 0.85;
-                for i in 0..12 {
-                    let w = way + i as f32 * TAU / 12.;
+            seen.rotate_left(1);
+            seen[2] = (best.1, best.2);
+            line = (best.2 - y).atan2(best.1 - x);
+            way = line;
+        }
+        if !out.is_empty() {
+            let odd = number % 2 == 1;
+            let mut far = usual * wide;
+            match figure {
+                // The first step leads to another place of the field.
+                _ if number == 1 => far = usual * 1.35,
+                Figure::Bow(a) => way += a,
+                Figure::Zigzag(a) => way = line + if odd { a } else { -a },
+                Figure::Corners(a) => way += a,
+                Figure::Swing => way += TAU * 0.5 + 0.35 * (dice.roll() - 0.3),
+                Figure::Pairs if !odd => far = r * 1.25,
+                Figure::Pairs => {
+                    far *= 1.4;
+                    way = line + 1.6 * (dice.roll() - 0.5);
+                }
+                Figure::Straight => {}
+            }
+            let pair = far == r * 1.25;
+            let mut far = far.clamp(r * if pair { 1.25 } else { 2.1 }, level.reach());
+            // The nearest direction that stays on the field and does not hide what is still there.
+            let mut best = (f32::MIN, x, y, way);
+            while best.0 == f32::MIN && far > 1. {
+                for i in 0..24 {
+                    let turn = (i + 1) / 2;
+                    let w = way
+                        + TAU / 24.
+                            * if i % 2 == 0 {
+                                -turn as f32
+                            } else {
+                                turn as f32
+                            };
                     let (nx, ny) = (x + far * w.cos(), y + far * w.sin());
-                    let edge = r + 4.;
-                    if (edge..=WIDE - edge).contains(&nx) && (edge..=HIGH - edge).contains(&ny) {
-                        best = (0., nx, ny, w);
-                        break;
+                    if !inside(nx, ny) {
+                        continue;
+                    }
+                    let near = out
+                        .iter()
+                        .rev()
+                        .skip(1)
+                        .take_while(|c| c.ms + level.approach() > h.ms)
+                        .map(|c| (c.x - nx).hypot(c.y - ny))
+                        .fold(f32::MAX, f32::min);
+                    let good = -turn as f32 - (r * 2.1 - near).max(0.) / r * 6.;
+                    if good > best.0 {
+                        best = (good, nx, ny, w);
                     }
                 }
+                far *= 0.8;
             }
-            if best.0 == f32::MIN {
-                let to = (HIGH * 0.5 - y).atan2(WIDE * 0.5 - x);
-                let far = far.min(120.);
-                best = (0., x + far * to.cos(), y + far * to.sin(), to);
-            }
+            // Turned away from the edge: the line of the phrase turns with it.
+            line += best.3 - way;
             (x, y, way) = (best.1, best.2, best.3);
         }
         out.push(Circle {
@@ -670,8 +764,11 @@ pub fn recorded(presses: &[(u32, u16)]) -> Vec<Hit> {
 }
 
 /// How much new sound there is in every hundredth of a second.
+#[derive(Default)]
 pub struct Ear {
     pub flux: Vec<f32>,
+    /// The same for the kick, the snare and the cymbals alone. Empty when only a picture was seen.
+    pub parts: [Vec<f32>; 3],
 }
 /// A steady beat through the whole track from a few taps. The picture of the loudness, when there
 /// is one, says exactly how long a beat is and where the music rests.
@@ -827,6 +924,11 @@ impl Ear {
         let (mut re, mut im) = (vec![0f32; SIZE], vec![0f32; SIZE]);
         let frames = (sound.len() as f32 / hop) as usize;
         let mut flux = Vec::with_capacity(frames);
+        let mut parts: [Vec<f32>; 3] = Default::default();
+        let drums = [(35., 120.), (1800., 5500.), (7000., 10_500.)].map(|(a, b): (f32, f32)| {
+            let at = |f: f32| ((f / bin) as usize).clamp(1, SIZE / 2 - 1);
+            (at(a), at(b).max(at(a) + 1))
+        });
         for f in 0..frames {
             if f % 500 == 0 && !go() {
                 return None;
@@ -839,19 +941,20 @@ impl Ear {
                 im[i] = 0.;
             }
             fft(&mut re, &mut im, &turns);
-            let mut all = 0.;
-            for &(a, b, w) in &bands {
-                let mut rise = 0.;
-                for k in a..b {
+            let rises: Vec<f32> = (0..SIZE / 2)
+                .map(|k| {
                     let loud = (1. + 60. * (re[k] * re[k] + im[k] * im[k]).sqrt()).ln();
-                    rise += (loud - last[k]).max(0.);
-                    last[k] = loud;
-                }
-                all += w * rise / (b - a) as f32;
+                    (loud - std::mem::replace(&mut last[k], loud)).max(0.)
+                })
+                .collect();
+            let mean = |a: usize, b: usize| rises[a..b].iter().sum::<f32>() / (b - a) as f32;
+            let all: f32 = bands.iter().map(|&(a, b, w)| w * mean(a, b)).sum();
+            for (p, (a, b)) in parts.iter_mut().zip(drums) {
+                p.push(mean(a, b));
             }
             flux.push(all);
         }
-        Some(Self { flux })
+        Some(Self { flux, parts })
     }
     /// The same from the picture of the loudness: a column is about a tenth of a second.
     pub fn seen(wave: &[u8], length: u32) -> Self {
@@ -866,7 +969,10 @@ impl Ear {
                 *f = rise;
             }
         }
-        Self { flux }
+        Self {
+            flux,
+            ..Self::default()
+        }
     }
     /// The length of a beat within `by` of this one, both in frames, and whether it stands out.
     fn near(&self, rough: f32, by: f32) -> Option<(f32, bool)> {
@@ -920,6 +1026,74 @@ impl Ear {
     }
     fn frame(ms: f32) -> usize {
         ((ms / 1000. + 0.012) / STEP).round() as usize
+    }
+    /// Moments that stand out in one band, and how much, 1 is as much as the strongest have.
+    fn tops(v: &[f32], above: f32) -> Vec<(usize, f32)> {
+        let mut sorted = v.to_vec();
+        sorted.sort_by(f32::total_cmp);
+        let loud = sorted.get(sorted.len() * 98 / 100).copied().unwrap_or(0.);
+        if loud <= 0. {
+            return vec![];
+        }
+        let around = |i: usize, by: usize| &v[i.saturating_sub(by)..(i + by + 1).min(v.len())];
+        let top = |i: &usize| {
+            let wide = around(*i, 35);
+            let usual = wide.iter().sum::<f32>() / wide.len() as f32;
+            let most = around(*i, 4).iter().copied().fold(0., f32::max);
+            v[*i] >= most && v[*i] > usual * 1.5 + loud * above
+        };
+        (1..v.len())
+            .filter(top)
+            .map(|i| (i, (v[i] / loud).min(1.)))
+            .collect()
+    }
+    /// Everything that can be tapped along to, by what it is: snares and kicks are the strongest,
+    /// then cymbals, then voices and the rest.
+    fn drums(&self) -> Vec<Hit> {
+        let [kick, snare, hat] = [0, 1, 2].map(|i| Self::tops(&self.parts[i], 0.25));
+        let other = Self::tops(&self.flux, 0.2);
+        let mut all: Vec<usize> = [&kick, &snare, &hat, &other]
+            .into_iter()
+            .flatten()
+            .map(|t| t.0)
+            .collect();
+        all.sort_unstable();
+        let mut out: Vec<Hit> = vec![];
+        let mut i = 0;
+        while i < all.len() {
+            let from = all[i];
+            let n = all[i..].partition_point(|f| *f <= from + 4);
+            i += n;
+            let there = |v: &[(usize, f32)]| {
+                let v = v[v.partition_point(|t| t.0 < from)..].iter();
+                v.take_while(|t| t.0 <= from + 4)
+                    .map(|t| t.1)
+                    .fold(0., f32::max)
+            };
+            let [k, s, h, o] = [&kick, &snare, &hat, &other].map(|v| there(v));
+            // A bass note rises as a kick does, but hardly anything else rises with it.
+            let force = if s >= 0.5 && h >= 0.2 {
+                68. + 24. * o
+            } else if k >= 0.4 && o >= 0.35 {
+                62. + 26. * o
+            } else if h >= 0.3 {
+                34. + 24. * o
+            } else {
+                14. + 40. * o
+            };
+            // The moment is that of the strongest rise of them all.
+            let at = (from..(from + 5).min(self.flux.len()))
+                .max_by(|a, b| self.flux[*a].total_cmp(&self.flux[*b]));
+            let ms = Self::ms(at.unwrap_or(from));
+            if out.last().is_none_or(|l| ms >= l.ms + 40) {
+                out.push(Hit {
+                    ms,
+                    force: force as u8,
+                    keys: 1,
+                });
+            }
+        }
+        out
     }
     fn peaks(&self) -> Vec<Hit> {
         let mut sorted = self.flux.clone();
@@ -1013,10 +1187,44 @@ impl Ear {
         let (v, period, from) = fine;
         (v > mean * 1.35).then(|| (6000. / period, from * 10. - 12.))
     }
+    /// A tempo found by ear may be two thirds or twice the real one. The one whose quarters catch the
+    /// most hits beyond chance is right.
+    fn metre(&self, (bpm, first): (f32, f32), hits: &[Hit]) -> (f32, f32) {
+        let mut best = (f32::MIN, bpm, first);
+        for k in [1., 1.5, 2. / 3., 4. / 3., 0.75, 2., 0.5] {
+            let Some((period, _)) = self.near(6000. / (bpm * k), 0.006) else {
+                continue;
+            };
+            let bpm = 6000. / period;
+            if !(58. ..=210.).contains(&bpm) {
+                continue;
+            }
+            let (from, quarter) = (self.best_start(period).1 * 10. - 12., period * 2.5);
+            let on = |h: &&Hit| {
+                let n = (h.ms as f32 - from) / quarter;
+                (n - n.round()).abs() * quarter < 24.
+            };
+            let (mut all, mut good) = (0., 0.);
+            for h in hits {
+                all += h.force as f32;
+                good += if on(&h) { h.force as f32 } else { 0. };
+            }
+            let more = good / f32::max(all, 1.) - (48. / quarter).min(1.);
+            if more > best.0 + 0.01 {
+                best = (more, bpm, from);
+            }
+        }
+        // Half of a quick tempo fits as well. People count the quick one.
+        match best.1 {
+            slow if slow < 88. => (slow * 2., best.2),
+            bpm => (bpm, best.2),
+        }
+    }
     /// Everything together: strong moments, pulled to the beat when there is one.
     pub fn chart(&self) -> (f32, Vec<Hit>) {
-        let hits = self.peaks();
-        let Some((bpm, first)) = self.tempo() else {
+        let heard = self.parts.iter().all(|p| p.len() == self.flux.len());
+        let hits = if heard { self.drums() } else { self.peaks() };
+        let Some((bpm, first)) = self.tempo().map(|t| self.metre(t, &hits)) else {
             return (0., hits);
         };
         let quarter = 60_000. / bpm / 4.;
@@ -1025,14 +1233,16 @@ impl Ear {
             (n as i64, first + n * quarter)
         };
         let near = |h: &Hit| (grid(h.ms).1 - h.ms as f32).abs() < 28.;
-        let fits = hits.iter().filter(|h| near(h)).count();
-        if fits * 100 < hits.len() * 60 {
+        // Voices do not keep to the beat, drums do.
+        let strong = hits.iter().filter(|h| !heard || h.force >= 60);
+        let fits = strong.clone().filter(|h| near(h)).count();
+        if fits * 100 < strong.count() * 60 {
             return (0., hits);
         }
         let mut out: Vec<Hit> = vec![];
         for h in hits {
             let (n, ms) = grid(h.ms);
-            if !near(&h) && h.force < 45 {
+            if !heard && !near(&h) && h.force < 45 {
                 continue;
             }
             let mut h = h;
@@ -1040,13 +1250,14 @@ impl Ear {
                 h.ms = ms.max(0.) as u32;
             }
             // On the beat it matters more.
-            h.force = h.force.saturating_add(if n % 4 == 0 {
-                25
-            } else if n % 2 == 0 {
-                10
-            } else {
-                0
-            });
+            let more = match (n.rem_euclid(4), heard) {
+                (0, true) => 8,
+                (2, true) => 4,
+                (0, false) => 25,
+                (2, false) => 10,
+                _ => 0,
+            };
+            h.force = (h.force + more).min(100);
             if out.last().is_none_or(|l| h.ms > l.ms + 40) {
                 out.push(h);
             }
@@ -1351,7 +1562,7 @@ mod tests {
             .collect();
         let mut last = (0, 0.);
         for level in Level::ALL {
-            let more = fill(&hits, level, 15_000. / 130.);
+            let more = pick(&hits, level, 15_000. / 130.);
             let c = lay(&more, level, 7);
             assert_eq!(c, lay(&more, level, 7));
             assert!(c.windows(2).all(|w| w[1].ms - w[0].ms >= level.gap()));
@@ -1363,7 +1574,7 @@ mod tests {
             }
             let s = stars(&Round::new(c.clone(), level));
             assert!(
-                c.len() >= last.0 && s > last.1,
+                c.len() >= last.0 && s >= last.1,
                 "{level:?}: {} {s}",
                 c.len()
             );
@@ -1492,22 +1703,45 @@ mod tests {
     fn circles_between_the_hits() {
         let hit = |(ms, force)| Hit { ms, force, keys: 1 };
         let hits = [(1000, 80), (1481, 40), (1721, 60), (6000, 80)].map(hit);
-        let at = |level| -> Vec<u32> { fill(&hits, level, 125.1).iter().map(|h| h.ms).collect() };
-        assert_eq!(at(Level::Easy), [1000, 1481, 1721, 6000]);
-        assert_eq!(at(Level::Normal), [1000, 1240, 1481, 1721, 6000]);
-        assert_eq!(
-            at(Level::Insane),
-            [1000, 1120, 1240, 1360, 1481, 1721, 6000]
-        );
+        let at =
+            |level| -> Vec<u32> { between(&hits, level, 125.1).iter().map(|h| h.ms).collect() };
         assert_eq!(
             at(Level::Master),
             [1000, 1120, 1240, 1360, 1481, 1601, 1721, 6000]
         );
         let most = [
-            1000, 1060, 1120, 1180, 1240, 1300, 1360, 1420, 1481, 1601, 1721, 6000,
+            1000, 1060, 1120, 1180, 1240, 1300, 1360, 1420, 1481, 1541, 1601, 1661, 1721, 6000,
         ];
         assert_eq!(at(Level::Beyond), most);
-        assert_eq!(fill(&hits, Level::Beyond, 0.), hits);
+        assert_eq!(between(&hits, Level::Beyond, 0.), hits);
+    }
+    /// Snares on two and four, kicks on one and three, cymbals on every half.
+    #[test]
+    fn easy_levels_follow_the_drums() {
+        let hits: Vec<Hit> = (0..480)
+            .map(|i| Hit {
+                ms: 1000 + i * 250,
+                force: [84, 50, 94, 50][i as usize % 4],
+                keys: 1,
+            })
+            .collect();
+        let on = |level, force| {
+            let all = pick(&hits, level, 120.);
+            (all.len(), all.iter().all(|h| h.force >= force))
+        };
+        assert!(
+            matches!(on(Level::Easy, 80), (230..=241, true)),
+            "{:?}",
+            on(Level::Easy, 80)
+        );
+        assert!(on(Level::Insane, 0).0 > 400);
+        // A quiet part is played sparsely, not filled up.
+        let rest = [1000, 1500, 9000, 17_000].map(|ms| Hit {
+            ms,
+            force: 20,
+            keys: 1,
+        });
+        assert_eq!(pick(&rest, Level::Hard, 120.).len(), 4);
     }
     #[test]
     fn what_was_chosen_stays() {

@@ -89,6 +89,8 @@ pub(super) struct Rhythm {
     chart: Option<u64>,
     /// The sound of a few tracks, already listened to.
     pub ears: Vec<(String, Arc<rhythm::Ear>)>,
+    /// Tracks of SoundCloud that were listened to, well or not, since the start.
+    pub tried: Vec<String>,
     pub busy: Option<String>,
     pub trouble: String,
     drop: Option<u64>,
@@ -407,8 +409,8 @@ impl App {
             if cloud(t) {
                 let text = tr(
                     l,
-                    "Beta. SoundCloud has not approved this, and it may be switched off. Others see your rhythm only when you share it.",
-                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Другие увидят твой ритм, только если ты им поделишься.",
+                    "Beta. SoundCloud has not approved this, and it may be switched off. Others see your rhythm only when you share it. The app listens to the track in memory to find its beats and keeps nothing.",
+                    "Бета. Функция не согласована со SoundCloud и может быть отключена. Другие увидят твой ритм, только если ты им поделишься. Чтобы найти удары, приложение слушает трек в памяти и ничего не сохраняет.",
                 );
                 label(ui, text, 12., p.soft);
                 if !self.state.game.cloud {

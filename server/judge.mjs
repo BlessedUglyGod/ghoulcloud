@@ -1,7 +1,7 @@
 // A finished round is played again here from its presses. The same rules are in src/rhythm.rs.
 const OPEN = 140;
 const POINTS = [300, 100, 50, 0];
-export const GAP = [320, 165, 110, 85, 80, 65, 45];
+export const GAP = [300, 165, 110, 85, 80, 65, 45];
 const FINE = 8; // of a press
 const PLACE = 1024; // of a circle
 
@@ -33,41 +33,18 @@ export function rows(text, width, most) {
   }
   return row.length || shift ? null : out;
 }
-/** Circles between the hits, see fill in src/rhythm.rs. */
-export function fill(hits, level, bpm) {
+/** Where the circles of a rhythm may be: on its hits, and on quarters and eighths of a beat between
+ * them, see between in src/rhythm.rs. Which of them a level takes is up to the app. */
+export function moments(hits, bpm) {
+  const out = new Set(hits.map((h) => h[0]));
   bpm = Math.fround(bpm);
-  if (!(bpm >= 20 && bpm <= 999)) return hits;
+  if (!(bpm >= 20 && bpm <= 999)) return out;
   const quarter = 15_000 / bpm;
-  const out = [];
-  for (const [i, h] of hits.entries()) {
-    out.push(h);
-    if (i + 1 === hits.length) break;
-    const next = hits[i + 1];
-    const d = Math.max(next[0] - h[0], 0);
+  for (let i = 1; i < hits.length; i++) {
+    const from = hits[i - 1][0], d = hits[i][0] - from;
     const n = Math.round(d / quarter);
     if (n < 1 || n > 8) continue;
-    const split = level === 6 && h[1] >= 55 ? 2 : 1;
-    for (let k = 1; k < n * split; k++) {
-      const from = h[1] >= next[1] ? k : n * split - k;
-      const [force, there] = from % split ? [1, true]
-        : from / split % 4 === 0 ? [28, true]
-        : from / split % 2 === 0 ? [15, level >= 2 || level === 1 && i % 2 === 0]
-        : [2, level >= 4 || level === 3 && i % 2 === 0 || level === 2 && i % 4 === 0];
-      if (there) out.push([h[0] + Math.floor(d * k / (n * split)), force, 1]);
-    }
-  }
-  return out.length > 6000 ? hits : out;
-}
-/** Circles of a level by their moments alone: which hits are kept is the same everywhere. */
-export function kept(hits, level) {
-  const gap = GAP[level];
-  const out = [];
-  for (const h of hits) {
-    const l = out.at(-1);
-    if (l && h[0] < l[0] + gap) {
-      const before = out.at(-2)?.[0];
-      if (h[1] > Math.min(l[1] + 12, 255) && (before === undefined || h[0] >= before + gap)) out[out.length - 1] = h;
-    } else out.push(h);
+    for (let k = 1; k < n * 2; k++) out.add(from + Math.floor(d * k / (n * 2)));
   }
   return out;
 }

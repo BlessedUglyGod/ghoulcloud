@@ -2,6 +2,14 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.33.0 · 2027-01-01 · By the drums
+- The rhythms the app makes fall on what is heard: snares and kicks on the easy levels, cymbals, voices and the rest on the harder ones. Every track gets a rhythm of its own, quiet parts are sparse and loud ones full.
+- A track of SoundCloud is listened to in memory for that, for a few seconds after Rhythm is opened. Nothing is kept or written to the disk. Until now only the picture of its loudness was used.
+- Circles go through the whole field in zigzags, triangles, squares, stars, pairs, bows and there and back.
+- Fewer circles than in 0.32, more than in 0.31.
+- The tempo is found right far more often.
+- Points, places and best scores stay. Ghosts on these rhythms start anew. Maps of OSU are as their authors made them.
+
 ## 0.32.0 · 2027-01-01 · Closer
 - The rhythms the app makes have many more circles on every level, the easy ones too, larger and closer to each other. It gets harder by the beat now, not by long ways to small targets.
 - Points, places and best scores stay. Ghosts on these rhythms start anew: they were played on other circles. Maps of OSU are as their authors made them.
