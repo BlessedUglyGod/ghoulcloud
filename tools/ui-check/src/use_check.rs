@@ -577,8 +577,7 @@ fn rhythm_game(d: &mut Desk) {
     let view = vec2(d.size.0 as f32, d.size.1 as f32);
     let k = (view.x * 0.84 / WIDE).min((view.y - 170.).max(120.) / HIGH);
     let from = pos2(view.x * 0.5, view.y * 0.5 + 6.) - vec2(WIDE, HIGH) * k * 0.5;
-    let hits = d.app.rhythm.charts[0].hits.clone();
-    let circles = ghoulcloud::rhythm::lay(&hits, Level::Normal, 7);
+    let circles = d.app.rhythm.charts[0].round(Level::Normal).circles;
     assert!(circles.len() > 60);
     let began = d.time();
     let mut paused = false;

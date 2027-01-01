@@ -2,6 +2,10 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.32.0 · 2027-01-01 · Closer
+- The rhythms the app makes have many more circles on every level, the easy ones too, larger and closer to each other. It gets harder by the beat now, not by long ways to small targets.
+- Points, places and best scores stay. Ghosts on these rhythms start anew: they were played on other circles. Maps of OSU are as their authors made them.
+
 ## 0.31.0 · 2026-12-31 · Beyond
 - Three more levels for the rhythms the app makes: Expert, Master and Beyond, which goes up to ten stars. They have circles between the beats too. The scale itself is the same, so points and places stay.
 - All levels of a map of OSU stand in one row, from the easy ones to the hard ones, with their stars. One press changes the level, and a map is one button however many levels it has.

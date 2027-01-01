@@ -230,18 +230,22 @@ impl Level {
     ];
     /// The shortest time between two circles.
     fn gap(self) -> u32 {
-        [520, 300, 170, 85, 80, 65, 45][self as usize]
+        [320, 165, 110, 85, 80, 65, 45][self as usize]
     }
     /// How long a circle is seen before its moment.
     pub fn approach(self) -> u32 {
         [1250, 950, 700, 520, 470, 420, 380][self as usize]
     }
     pub fn radius(self) -> f32 {
-        [46., 39., 33., 28., 26., 24., 20.][self as usize]
+        [50., 46., 42., 38., 35., 30., 22.][self as usize]
     }
     /// How far the hand has to go, field points in a second.
     fn speed(self) -> f32 {
-        [190., 330., 560., 800., 1150., 1700., 3600.][self as usize]
+        [220., 330., 430., 620., 900., 2000., 3600.][self as usize]
+    }
+    /// The longest way between two circles.
+    fn reach(self) -> f32 {
+        [140., 150., 160., 175., 200., 250., 250.][self as usize]
     }
     fn keys(self) -> u8 {
         [1, 1, 3, 8, 8, 8, 8][self as usize]
@@ -320,11 +324,12 @@ impl Dice {
         (self.0 >> 40) as f32 / (1u64 << 24) as f32
     }
 }
-/// The levels above Insane have circles between the hits too, on quarters of a beat, the last one on
-/// eighths as well. The server does the same in judge.mjs: whole milliseconds only.
+/// Where the beat is known, there are circles between the hits too: beats on the easiest level, then
+/// halves, quarters, and eighths on the last one. What a level leaves out `lay` decides by force.
+/// The server does the same in judge.mjs: whole milliseconds only.
 pub fn fill(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
     let plain = hits.to_vec();
-    if level <= Level::Insane || !(20. ..=999.).contains(&bpm) {
+    if !(20. ..=999.).contains(&bpm) {
         return plain;
     }
     let quarter = 15_000. / bpm as f64;
@@ -333,19 +338,48 @@ pub fn fill(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
         out.push(*h);
         let Some(next) = hits.get(i + 1) else { break };
         let d = next.ms.saturating_sub(h.ms);
-        let mut n = (d as f64 / quarter).round() as u32;
-        // More than a beat without a hit is a rest.
-        if !(1..=4).contains(&n) || level == Level::Expert && h.force < 55 {
+        let n = (d as f64 / quarter).round() as u32;
+        // More than two beats without a hit is a rest.
+        if !(1..=8).contains(&n) {
             continue;
         }
-        if level == Level::Beyond && h.force >= 55 {
-            n *= 2;
+        let split = if level == Level::Beyond && h.force >= 55 {
+            2
+        } else {
+            1
+        };
+        for k in 1..n * split {
+            // Counted from the stronger of the two: that one is on the beat.
+            let from = if h.force >= next.force {
+                k
+            } else {
+                n * split - k
+            };
+            let (force, there) = match from {
+                f if f % split != 0 => (1, true),
+                f if f / split % 4 == 0 => (28, true),
+                f if f / split % 2 == 0 => (
+                    15,
+                    level >= Level::Hard || level == Level::Normal && i % 2 == 0,
+                ),
+                _ => (
+                    2,
+                    match level {
+                        Level::Easy | Level::Normal => false,
+                        Level::Hard => i % 4 == 0,
+                        Level::Insane => i % 2 == 0,
+                        _ => true,
+                    },
+                ),
+            };
+            if there {
+                out.push(Hit {
+                    ms: h.ms + d * k / (n * split),
+                    force,
+                    keys: 1,
+                });
+            }
         }
-        out.extend((1..n).map(|k| Hit {
-            ms: h.ms + d * k / n,
-            force: 1,
-            keys: 1,
-        }));
     }
     if out.len() > 6000 {
         return plain;
@@ -386,7 +420,7 @@ pub fn lay(hits: &[Hit], level: Level, seed: u64) -> Vec<Circle> {
             number + 1
         };
         if !out.is_empty() {
-            let far = (level.speed() * dt as f32 / 1000.).clamp(r * 1.3, 250.);
+            let far = (level.speed() * dt as f32 / 1000.).clamp(r * 1.3, level.reach());
             // A bend, mostly to one side, so the hand draws curves.
             way += (dice.roll() - 0.35) * 1.6;
             let mut best = (f32::MIN, x, y, way);
@@ -1334,9 +1368,6 @@ mod tests {
                 c.len()
             );
             last = (c.len(), s);
-            if level == Level::Insane {
-                assert!((4. ..8.).contains(&s), "{s}");
-            }
         }
         assert!(last.1 >= 8.5, "{}", last.1);
         assert_eq!(
@@ -1462,9 +1493,10 @@ mod tests {
         let hit = |(ms, force)| Hit { ms, force, keys: 1 };
         let hits = [(1000, 80), (1481, 40), (1721, 60), (6000, 80)].map(hit);
         let at = |level| -> Vec<u32> { fill(&hits, level, 125.1).iter().map(|h| h.ms).collect() };
-        assert_eq!(at(Level::Insane), [1000, 1481, 1721, 6000]);
+        assert_eq!(at(Level::Easy), [1000, 1481, 1721, 6000]);
+        assert_eq!(at(Level::Normal), [1000, 1240, 1481, 1721, 6000]);
         assert_eq!(
-            at(Level::Expert),
+            at(Level::Insane),
             [1000, 1120, 1240, 1360, 1481, 1721, 6000]
         );
         assert_eq!(

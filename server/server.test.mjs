@@ -675,8 +675,9 @@ test('circles between the hits are the same as in the app', async () => {
   const { fill } = await import('./judge.mjs');
   const hits = [[1000, 80, 1], [1481, 40, 1], [1721, 60, 1], [6000, 80, 1]];
   const at = (level) => fill(hits, level, 125.1).map((h) => h[0]);
-  assert.deepEqual(at(3), [1000, 1481, 1721, 6000]);
-  assert.deepEqual(at(4), [1000, 1120, 1240, 1360, 1481, 1721, 6000]);
+  assert.deepEqual(at(0), [1000, 1481, 1721, 6000]);
+  assert.deepEqual(at(1), [1000, 1240, 1481, 1721, 6000]);
+  assert.deepEqual(at(3), [1000, 1120, 1240, 1360, 1481, 1721, 6000]);
   assert.deepEqual(at(5), [1000, 1120, 1240, 1360, 1481, 1601, 1721, 6000]);
   assert.deepEqual(at(6), [1000, 1060, 1120, 1180, 1240, 1300, 1360, 1420, 1481, 1601, 1721, 6000]);
   assert.equal(fill(hits, 6, 0), hits);

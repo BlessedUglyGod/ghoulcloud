@@ -1,7 +1,7 @@
 // A finished round is played again here from its presses. The same rules are in src/rhythm.rs.
 const OPEN = 140;
 const POINTS = [300, 100, 50, 0];
-export const GAP = [520, 300, 170, 85, 80, 65, 45];
+export const GAP = [320, 165, 110, 85, 80, 65, 45];
 const FINE = 8; // of a press
 const PLACE = 1024; // of a circle
 
@@ -33,20 +33,28 @@ export function rows(text, width, most) {
   }
   return row.length || shift ? null : out;
 }
-/** The levels above the fourth have circles between the hits too, see fill in src/rhythm.rs. */
+/** Circles between the hits, see fill in src/rhythm.rs. */
 export function fill(hits, level, bpm) {
   bpm = Math.fround(bpm);
-  if (level < 4 || !(bpm >= 20 && bpm <= 999)) return hits;
+  if (!(bpm >= 20 && bpm <= 999)) return hits;
   const quarter = 15_000 / bpm;
   const out = [];
   for (const [i, h] of hits.entries()) {
     out.push(h);
     if (i + 1 === hits.length) break;
-    const d = Math.max(hits[i + 1][0] - h[0], 0);
-    let n = Math.round(d / quarter);
-    if (n < 1 || n > 4 || level === 4 && h[1] < 55) continue;
-    if (level === 6 && h[1] >= 55) n *= 2;
-    for (let k = 1; k < n; k++) out.push([h[0] + Math.floor(d * k / n), 1, 1]);
+    const next = hits[i + 1];
+    const d = Math.max(next[0] - h[0], 0);
+    const n = Math.round(d / quarter);
+    if (n < 1 || n > 8) continue;
+    const split = level === 6 && h[1] >= 55 ? 2 : 1;
+    for (let k = 1; k < n * split; k++) {
+      const from = h[1] >= next[1] ? k : n * split - k;
+      const [force, there] = from % split ? [1, true]
+        : from / split % 4 === 0 ? [28, true]
+        : from / split % 2 === 0 ? [15, level >= 2 || level === 1 && i % 2 === 0]
+        : [2, level >= 4 || level === 3 && i % 2 === 0 || level === 2 && i % 4 === 0];
+      if (there) out.push([h[0] + Math.floor(d * k / (n * split)), force, 1]);
+    }
   }
   return out.length > 6000 ? hits : out;
 }
