@@ -33,6 +33,10 @@ pub struct Osu {
     #[serde(with = "crate::rhythm::tight")]
     pub places: Vec<[i32; 3]>,
 }
+/// Levels of one map: the number of the set and its author. Maps that were never sent have no number.
+pub fn same_set(a: (u32, &str), b: (u32, &str)) -> bool {
+    a.0 == b.0 && (a.0 > 0 || a.1 == b.1)
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Beat {
     pub head: Head,

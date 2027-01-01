@@ -1,7 +1,7 @@
 // A finished round is played again here from its presses. The same rules are in src/rhythm.rs.
 const OPEN = 140;
 const POINTS = [300, 100, 50, 0];
-const GAP = [520, 300, 170, 85];
+export const GAP = [520, 300, 170, 85, 80, 65, 45];
 const FINE = 8; // of a press
 const PLACE = 1024; // of a circle
 
@@ -32,6 +32,23 @@ export function rows(text, width, most) {
     }
   }
   return row.length || shift ? null : out;
+}
+/** The levels above the fourth have circles between the hits too, see fill in src/rhythm.rs. */
+export function fill(hits, level, bpm) {
+  bpm = Math.fround(bpm);
+  if (level < 4 || !(bpm >= 20 && bpm <= 999)) return hits;
+  const quarter = 15_000 / bpm;
+  const out = [];
+  for (const [i, h] of hits.entries()) {
+    out.push(h);
+    if (i + 1 === hits.length) break;
+    const d = Math.max(hits[i + 1][0] - h[0], 0);
+    let n = Math.round(d / quarter);
+    if (n < 1 || n > 4 || level === 4 && h[1] < 55) continue;
+    if (level === 6 && h[1] >= 55) n *= 2;
+    for (let k = 1; k < n; k++) out.push([h[0] + Math.floor(d * k / n), 1, 1]);
+  }
+  return out.length > 6000 ? hits : out;
 }
 /** Circles of a level by their moments alone: which hits are kept is the same everywhere. */
 export function kept(hits, level) {
@@ -94,7 +111,7 @@ export function judge(circleText, tapText, radius) {
         c.hands.add(key);
         if (c.hands.size >= c.keys) {
           r.offs.push(off);
-          mark(c, Math.abs(off) <= 48 ? 0 : Math.abs(off) <= 95 ? 1 : 2);
+          mark(c, Math.abs(off) <= 56 ? 0 : Math.abs(off) <= 95 ? 1 : 2);
         }
       }
       break;

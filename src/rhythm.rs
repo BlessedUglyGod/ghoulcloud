@@ -37,8 +37,9 @@ pub struct Chart {
     pub bpm: f32,
     #[serde(with = "tight")]
     pub hits: Vec<Hit>,
-    /// Best score for every level.
+    /// Best score for the first four levels, and for those that came later: older versions read four.
     pub best: [u32; 4],
+    pub best_more: [u32; 3],
     pub played: u32,
     /// Its name on the server, when it was shared or came from there.
     pub shared: String,
@@ -104,7 +105,8 @@ impl Chart {
     /// A round on it, not yet played.
     pub fn round(&self, level: Level) -> Round {
         let Some(o) = &self.osu else {
-            return Round::new(lay(&self.hits, level, self.id), level);
+            let hits = fill(&self.hits, level, self.bpm);
+            return Round::new(lay(&hits, level, self.id), level);
         };
         let circle = |(h, [x, y, n]): (&Hit, &[i32; 3])| {
             Some(Circle {
@@ -120,6 +122,13 @@ impl Chart {
         r.radius = o.radius.clamp(6., 60.);
         r.approach = o.approach.clamp(300, 2000);
         r
+    }
+    pub fn best(&mut self, level: Level) -> &mut u32 {
+        let i = level as usize;
+        match i.checked_sub(4) {
+            Some(i) => &mut self.best_more[i],
+            None => &mut self.best[i],
+        }
     }
     /// The levels to choose from. A map of OSU is one level by itself.
     pub fn levels(&self) -> &'static [Level] {
@@ -143,7 +152,8 @@ impl Chart {
         if !(order && some && c.hits.iter().all(keys)) || !c.bpm.is_finite() {
             return None;
         }
-        (c.best, c.played, c.shared) = ([0; 4], 0, String::new());
+        (c.best, c.best_more) = Default::default();
+        (c.played, c.shared) = (0, String::new());
         c.track.clear();
         if c.osu
             .as_ref()
@@ -197,33 +207,44 @@ pub enum Kit {
     Brown,
     Black,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Serialize, Deserialize)]
 pub enum Level {
     Easy,
     #[default]
     Normal,
     Hard,
     Insane,
+    Expert,
+    Master,
+    Beyond,
 }
 impl Level {
-    pub const ALL: [Level; 4] = [Level::Easy, Level::Normal, Level::Hard, Level::Insane];
+    pub const ALL: [Level; 7] = [
+        Level::Easy,
+        Level::Normal,
+        Level::Hard,
+        Level::Insane,
+        Level::Expert,
+        Level::Master,
+        Level::Beyond,
+    ];
     /// The shortest time between two circles.
     fn gap(self) -> u32 {
-        [520, 300, 170, 85][self as usize]
+        [520, 300, 170, 85, 80, 65, 45][self as usize]
     }
     /// How long a circle is seen before its moment.
     pub fn approach(self) -> u32 {
-        [1250, 950, 700, 520][self as usize]
+        [1250, 950, 700, 520, 470, 420, 380][self as usize]
     }
     pub fn radius(self) -> f32 {
-        [46., 39., 33., 28.][self as usize]
+        [46., 39., 33., 28., 26., 24., 20.][self as usize]
     }
     /// How far the hand has to go, field points in a second.
     fn speed(self) -> f32 {
-        [190., 330., 560., 800.][self as usize]
+        [190., 330., 560., 800., 1150., 1700., 3600.][self as usize]
     }
     fn keys(self) -> u8 {
-        [1, 1, 3, 8][self as usize]
+        [1, 1, 3, 8, 8, 8, 8][self as usize]
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -299,6 +320,38 @@ impl Dice {
         (self.0 >> 40) as f32 / (1u64 << 24) as f32
     }
 }
+/// The levels above Insane have circles between the hits too, on quarters of a beat, the last one on
+/// eighths as well. The server does the same in judge.mjs: whole milliseconds only.
+pub fn fill(hits: &[Hit], level: Level, bpm: f32) -> Vec<Hit> {
+    let plain = hits.to_vec();
+    if level <= Level::Insane || !(20. ..=999.).contains(&bpm) {
+        return plain;
+    }
+    let quarter = 15_000. / bpm as f64;
+    let mut out: Vec<Hit> = vec![];
+    for (i, h) in hits.iter().enumerate() {
+        out.push(*h);
+        let Some(next) = hits.get(i + 1) else { break };
+        let d = next.ms.saturating_sub(h.ms);
+        let mut n = (d as f64 / quarter).round() as u32;
+        // More than a beat without a hit is a rest.
+        if !(1..=4).contains(&n) || level == Level::Expert && h.force < 55 {
+            continue;
+        }
+        if level == Level::Beyond && h.force >= 55 {
+            n *= 2;
+        }
+        out.extend((1..n).map(|k| Hit {
+            ms: h.ms + d * k / n,
+            force: 1,
+            keys: 1,
+        }));
+    }
+    if out.len() > 6000 {
+        return plain;
+    }
+    out
+}
 /// The same chart gives the same circles every time.
 pub fn lay(hits: &[Hit], level: Level, seed: u64) -> Vec<Circle> {
     let mut kept: Vec<Hit> = vec![];
@@ -362,6 +415,20 @@ pub fn lay(hits: &[Hit], level: Level, seed: u64) -> Vec<Circle> {
                     best = (good, nx, ny, w);
                 }
             }
+            // A wide jump from the middle: shorter until it fits.
+            let mut far = far;
+            while best.0 == f32::MIN && level > Level::Insane && far > r {
+                far *= 0.85;
+                for i in 0..12 {
+                    let w = way + i as f32 * TAU / 12.;
+                    let (nx, ny) = (x + far * w.cos(), y + far * w.sin());
+                    let edge = r + 4.;
+                    if (edge..=WIDE - edge).contains(&nx) && (edge..=HIGH - edge).contains(&ny) {
+                        best = (0., nx, ny, w);
+                        break;
+                    }
+                }
+            }
             if best.0 == f32::MIN {
                 let to = (HIGH * 0.5 - y).atan2(WIDE * 0.5 - x);
                 let far = far.min(120.);
@@ -411,8 +478,8 @@ impl Grade {
     pub const OPEN: i64 = 140;
     fn of(off: i64) -> Self {
         match off.abs() {
-            0..=48 => Grade::Great,
-            49..=95 => Grade::Good,
+            0..=56 => Grade::Great,
+            57..=95 => Grade::Good,
             _ => Grade::Late,
         }
     }
@@ -515,11 +582,8 @@ impl Round {
         if all == 0 {
             return 1.;
         }
-        let got: u32 = Level::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, _)| self.counts[i] * [300, 100, 50, 0][i])
-            .sum();
+        let worth = [300, 100, 50, 0];
+        let got: u32 = self.counts.iter().zip(worth).map(|(n, w)| n * w).sum();
         got as f32 / (all * 300) as f32
     }
     pub fn rank(&self) -> &'static str {
@@ -1253,8 +1317,9 @@ mod tests {
             .collect();
         let mut last = (0, 0.);
         for level in Level::ALL {
-            let c = lay(&hits, level, 7);
-            assert_eq!(c, lay(&hits, level, 7));
+            let more = fill(&hits, level, 15_000. / 130.);
+            let c = lay(&more, level, 7);
+            assert_eq!(c, lay(&more, level, 7));
             assert!(c.windows(2).all(|w| w[1].ms - w[0].ms >= level.gap()));
             for x in &c {
                 assert!(
@@ -1263,10 +1328,17 @@ mod tests {
                 );
             }
             let s = stars(&Round::new(c.clone(), level));
-            assert!(c.len() > last.0 && s > last.1, "{level:?}: {} {s}", c.len());
+            assert!(
+                c.len() >= last.0 && s > last.1,
+                "{level:?}: {} {s}",
+                c.len()
+            );
             last = (c.len(), s);
+            if level == Level::Insane {
+                assert!((4. ..8.).contains(&s), "{s}");
+            }
         }
-        assert!((4. ..8.).contains(&last.1), "{}", last.1);
+        assert!(last.1 >= 8.5, "{}", last.1);
         assert_eq!(
             lay(&hits, Level::Easy, 1).iter().map(|c| c.keys).max(),
             Some(1)
@@ -1383,6 +1455,27 @@ mod tests {
             knock(44_100, 0, Kit::Keys, 90),
             knock(44_100, 0, Kit::Keys, 88)
         );
+    }
+    /// The same numbers are in server.test.mjs.
+    #[test]
+    fn circles_between_the_hits() {
+        let hit = |(ms, force)| Hit { ms, force, keys: 1 };
+        let hits = [(1000, 80), (1481, 40), (1721, 60), (6000, 80)].map(hit);
+        let at = |level| -> Vec<u32> { fill(&hits, level, 125.1).iter().map(|h| h.ms).collect() };
+        assert_eq!(at(Level::Insane), [1000, 1481, 1721, 6000]);
+        assert_eq!(
+            at(Level::Expert),
+            [1000, 1120, 1240, 1360, 1481, 1721, 6000]
+        );
+        assert_eq!(
+            at(Level::Master),
+            [1000, 1120, 1240, 1360, 1481, 1601, 1721, 6000]
+        );
+        let most = [
+            1000, 1060, 1120, 1180, 1240, 1300, 1360, 1420, 1481, 1601, 1721, 6000,
+        ];
+        assert_eq!(at(Level::Beyond), most);
+        assert_eq!(fill(&hits, Level::Beyond, 0.), hits);
     }
     #[test]
     fn what_was_chosen_stays() {

@@ -57,7 +57,8 @@ impl App {
         let mut chart = self.rhythm.charts.iter().find(|c| c.id == g.chart)?.clone();
         // Where the file lies on this PC and what was scored on it is nobody's business.
         chart.track.clear();
-        (chart.best, chart.played) = ([0; 4], 0);
+        (chart.best, chart.best_more) = Default::default();
+        chart.played = 0;
         // A map of OSU is only named: the friend has it from its author as well.
         if let Some(o) = &mut chart.osu {
             o.places.clear();

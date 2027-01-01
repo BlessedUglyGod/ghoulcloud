@@ -384,6 +384,12 @@ impl App {
     }
     fn list_maps(&mut self) {}
     fn maps_for(&mut self, _: &Track) {}
+    fn family_for(&mut self, c: &ghoulcloud::rhythm::Chart) {
+        let rows = self.atlas.rows.iter();
+        let mine = rows.filter(|r| r.head.as_ref().is_some_and(|h| atlas::of_set(c, h)));
+        let beats = mine.filter_map(|r| self.read_map(r));
+        self.atlas.family = Some((c.id, beats.map(atlas::Found::of).collect()));
+    }
     fn read_map(&self, r: &atlas::Row) -> Option<ghoulcloud::osu::Beat> {
         ghoulcloud::osu::Beat::read(&r.path.to_string_lossy())
     }

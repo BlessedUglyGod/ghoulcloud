@@ -1,7 +1,7 @@
 // What listeners make and say: rhythms for the game, marks and comments on them, stickers, messages.
 // No music is here and nothing from SoundCloud: a rhythm is a list of moments. Every row is sealed.
 import { Stop } from './core.mjs';
-import { judge, kept, levelOf, points, total } from './judge.mjs';
+import { fill, GAP, judge, kept, levelOf, points, total } from './judge.mjs';
 
 const MAPS = 60; // of one person
 const HITS = 6000;
@@ -345,7 +345,7 @@ export function club(o) {
     async score(user, b, id) {
       limit(`score ${user}`, 6);
       if (b.cloud && await shut()) throw new Stop(403, 'switched_off');
-      const r = typeof b.circles === 'string' && typeof b.taps === 'string' && num(b.level, 3) ? judge(b.circles, b.taps, b.radius) : null;
+      const r = typeof b.circles === 'string' && typeof b.taps === 'string' && num(b.level, 6) ? judge(b.circles, b.taps, b.radius) : null;
       if (!r) throw bad();
       const row = await get(`rank:${id}`) ?? { id, pp: 0, xp: 0, plays: 0, at: 0, best: [] };
       // Nobody plays faster than the music.
@@ -363,10 +363,10 @@ export function club(o) {
         if (!known) await put(`beat:${osu}`, mine);
         if (!known || known === mine) key = `osu:${osu}`;
       } else if (m) {
-        const same = kept(unpack(await get(`hits:${m.id}`)), b.level).map((h) => h[0]);
+        const same = kept(fill(unpack(await get(`hits:${m.id}`)), b.level, m.bpm), b.level).map((h) => h[0]);
         if (same.length === times.length && same.every((t, i) => t === times[i]) && (m.by !== id || m.maker !== 'Own')) key = `${m.id}:${b.level}`;
       } else if (['Auto', 'Tempo', 'Theirs'].includes(b.maker)) {
-        const gap = [520, 300, 170, 85][b.level];
+        const gap = GAP[b.level];
         if (times.every((t, i) => !i || t - times[i - 1] >= gap)) key = `${await songOf(b)}:${b.level}`;
       }
       const pp = key ? points(r) : 0;

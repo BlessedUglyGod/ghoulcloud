@@ -966,10 +966,16 @@ fn osu_maps(d: &mut Desk) {
         .collect();
     let map = format!("osu file format v14\nMode: 0\nTitle:Tram\nArtist:Fixture\nCreator:Mapper\nVersion:Hardest\nBeatmapID:70\nBeatmapSetID:7\n[HitObjects]\n{rows}");
     let head = Head::read(&map);
-    d.app.atlas.rows = Arc::new(vec![atlas::Row {
+    let easy = map.replace("Hardest", "Calm").replace("ID:70", "ID:71");
+    let easy = atlas::Row {
+        head: Head::read(&easy),
+        path: easy.into(),
+    };
+    let hardest = atlas::Row {
         path: map.into(),
         head,
-    }]);
+    };
+    d.app.atlas.rows = Arc::new(vec![hardest]);
     d.app.atlas.ready = true;
     sign_in(&mut d.app);
     d.app.account = Some(api::Session {
@@ -984,6 +990,7 @@ fn osu_maps(d: &mut Desk) {
     d.settle();
     press(d, "Choose by hand", "Выбрать вручную");
     d.app.atlas.query = "mapper tram".into();
+    d.wheel(250.);
     d.settle();
     d.tap(d.named_like("Hardest").center());
     d.settle();
@@ -994,6 +1001,8 @@ fn osu_maps(d: &mut Desk) {
         (70, 120, 30, &t.id)
     );
     assert_eq!(c.round(Default::default()).circles[0].ms, 720);
+    d.wheel(-250.);
+    d.settle();
     d.tap(d.named("+10").center());
     d.settle();
     assert_eq!(
@@ -1010,6 +1019,18 @@ fn osu_maps(d: &mut Desk) {
     );
     press(d, "On OSU", "В OSU");
     assert_eq!(last(d), "page of map 7");
+    // Another level of the same map: one press, the shift stays, one button for both.
+    let mut rows = (*d.app.atlas.rows).clone();
+    rows.push(easy);
+    d.app.atlas.rows = Arc::new(rows);
+    d.settle();
+    d.tap(d.named_like("Calm  ★").center());
+    d.settle();
+    let now = d.app.rhythm.charts.last().unwrap().osu.as_ref().unwrap();
+    assert_eq!((now.map, now.shift), (71, 130));
+    assert_eq!(d.names_with("OSU: Mapper").len(), 1);
+    d.tap(d.named_like("Hardest  ★").center());
+    d.settle();
     assert!(
         d.names_with(tr(l, "Insane", "Жесть")).is_empty(),
         "it is one level"

@@ -2,7 +2,7 @@
 use super::*;
 use atlas::{Found, Row};
 use ghoulcloud::osu::{Beat, Head};
-use ghoulcloud::rhythm::{Chart, Ear, Round};
+use ghoulcloud::rhythm::{Chart, Ear};
 use ghoulcloud::skin::Zip;
 use std::path::Path;
 
@@ -109,6 +109,7 @@ impl App {
                 app.atlas.rows = Arc::new(rows);
                 app.atlas.ready = true;
                 app.atlas.found = None;
+                app.atlas.family = None;
             })));
         });
     }
@@ -125,7 +126,9 @@ impl App {
             let mine = rows
                 .iter()
                 .filter(|r| r.head.as_ref().is_some_and(|h| h.fits(&t.title, &t.artist)));
-            let beats = mine.take(60).filter_map(|r| Beat::read(&text_of(&r.path)?));
+            let beats = mine
+                .take(200)
+                .filter_map(|r| Beat::read(&text_of(&r.path)?));
             let end = t
                 .seconds
                 .map_or(u32::MAX, |s| (s as u32).saturating_mul(1000) + 4000);
@@ -135,6 +138,38 @@ impl App {
             let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
                 app.atlas.looking = None;
                 app.atlas.found = Some(atlas::ForTrack { track: t.id, beats });
+            })));
+        });
+    }
+    /// All levels of the map this rhythm was made from, the easiest first.
+    pub(super) fn family_for(&mut self, c: &Chart) {
+        let Some(o) = c.osu.as_ref().filter(|_| self.atlas.ready) else {
+            return;
+        };
+        if self.atlas.family.as_ref().is_some_and(|f| f.0 == c.id) {
+            return;
+        }
+        // Another level of the same map: the list stays.
+        if let Some(f) = self.atlas.family.as_mut() {
+            if f.1.iter().any(|x| o.map > 0 && x.beat.head.map == o.map) {
+                f.0 = c.id;
+                return;
+            }
+        }
+        self.atlas.family = Some((c.id, vec![]));
+        let (rows, c, tx) = (self.atlas.rows.clone(), c.clone(), self.sender.clone());
+        thread::spawn(move || {
+            let mine = rows
+                .iter()
+                .filter(|r| r.head.as_ref().is_some_and(|h| atlas::of_set(&c, h)));
+            let beats = mine.filter_map(|r| Beat::read(&text_of(&r.path)?));
+            let mut beats: Vec<Found> = beats.map(Found::of).collect();
+            beats.sort_by(|a, b| a.stars.total_cmp(&b.stars));
+            let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
+                let here = app.atlas.family.as_ref().is_some_and(|f| f.0 == c.id);
+                if here {
+                    app.atlas.family = Some((c.id, beats));
+                }
             })));
         });
     }
@@ -187,15 +222,6 @@ impl App {
                 "The page could not be opened.",
                 "Не получилось открыть страницу.",
             );
-        }
-    }
-}
-impl Found {
-    fn of(beat: Beat) -> Self {
-        let round: Round = beat.chart.round(Default::default());
-        Self {
-            stars: ghoulcloud::rhythm::stars(&round),
-            beat,
         }
     }
 }

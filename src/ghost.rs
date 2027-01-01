@@ -158,13 +158,22 @@ impl Shade {
             taps: unpack(&g.taps, 50_000)?,
         };
         let order = run.path.windows(2).all(|w| w[0][0] < w[1][0]);
-        (order && !run.path.is_empty()).then(|| Self {
+        let new = || Self {
             by: g.by.clone(),
             score: g.score,
             round: round.fresh(),
-            run,
+            run: run.clone(),
             next: 0,
             hit: f64::MIN,
+        };
+        (order && !run.path.is_empty()).then(|| {
+            // Played by the rules of today: an old one may be worth a little more by now.
+            let mut whole = new();
+            whole.step(1e9);
+            Self {
+                score: whole.round.score,
+                ..new()
+            }
         })
     }
     pub fn step(&mut self, ms: f64) {
@@ -218,9 +227,7 @@ impl Challenge {
             c.ghost.by = "?".into();
         }
         c.ghost.chart = c.chart.id;
-        let mut s = Shade::new(&c.ghost, &c.chart.round(c.ghost.level))?;
-        s.step(1e9);
-        c.ghost.score = s.round.score;
+        c.ghost.score = Shade::new(&c.ghost, &c.chart.round(c.ghost.level))?.score;
         Some(c)
     }
 }

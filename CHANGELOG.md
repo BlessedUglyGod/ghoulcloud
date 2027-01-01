@@ -2,6 +2,12 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.31.0 · 2026-12-31 · Beyond
+- Three more levels for the rhythms the app makes: Expert, Master and Beyond, which goes up to ten stars. They have circles between the beats too. The scale itself is the same, so points and places stay.
+- All levels of a map of OSU stand in one row, from the easy ones to the hard ones, with their stars. One press changes the level, and a map is one button however many levels it has.
+- A perfect hit is a little easier: 56 ms to either side instead of 48. Older ghosts are counted anew by the same rule.
+- Play is right under the levels.
+
 ## 0.30.0 · 2026-12-31 · Dressed
 - The rhythm game comes with five skins in the way of OSU: Project Minimalist is on from the start, Classic, Slate, Rainby and yr32 are one click away. Before the first game you choose one, seen and heard at once.
 - Recorded hit sounds instead of made ones, and three more sets by themselves. The switches and drums from before are still there.

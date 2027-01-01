@@ -98,6 +98,8 @@ pub(super) struct Rhythm {
     pub sending: bool,
     /// Whose ghost to play against. Empty: one's own.
     pub rival: String,
+    /// Stars of the levels of the rhythm that is open: its number, how many hits, the stars.
+    stars: Option<(u64, usize, Vec<f32>)>,
     /// The track of SoundCloud that was sent here from its menu.
     guest: Option<Track>,
 }
@@ -431,9 +433,15 @@ impl App {
             if let Some(c) = &chosen {
                 ui.horizontal_wrapped(|ui| {
                     for (i, x) in all.iter().enumerate() {
+                        // All levels of a map are one button: the one that is on, or the newest.
+                        let kin: Vec<u64> = atlas::relatives(&all, x).map(|c| c.id).collect();
+                        let face = kin.iter().find(|id| **id == c.id).or(kin.last());
+                        if face.is_some_and(|id| *id != x.id) {
+                            continue;
+                        }
                         let name = match x.maker {
                             _ if x.osu.is_some() => {
-                                let name = x.osu.as_ref().map_or("", |o| o.version.as_str());
+                                let name = x.osu.as_ref().map_or("", |o| o.creator.as_str());
                                 format!("OSU: {}", name.chars().take(28).collect::<String>())
                             }
                             _ if !x.by.is_empty() => {
@@ -452,24 +460,33 @@ impl App {
                         }
                     }
                 });
-                ui.horizontal_wrapped(|ui| {
-                    if c.osu.is_some() {
-                        return self.osu_line(ui, p, c);
-                    }
-                    for (v, n) in [
-                        (Level::Easy, tr(l, "Easy", "Легко")),
-                        (Level::Normal, tr(l, "Normal", "Нормально")),
-                        (Level::Hard, tr(l, "Hard", "Сложно")),
-                        (Level::Insane, tr(l, "Insane", "Жесть")),
-                    ] {
-                        let stars = rhythm::stars(&c.round(v));
-                        if button(ui, format!("{n}  ★ {stars}"), p, v == level).clicked() {
-                            self.state.game.level = v;
-                            self.save();
+                self.osu_levels(ui, p, c, t);
+                let fresh = |s: &(u64, usize, Vec<f32>)| (s.0, s.1) == (c.id, c.hits.len());
+                if c.osu.is_none() && !self.rhythm.stars.as_ref().is_some_and(fresh) {
+                    let all = Level::ALL.map(|v| rhythm::stars(&c.round(v)));
+                    self.rhythm.stars = Some((c.id, c.hits.len(), all.to_vec()));
+                }
+                if c.osu.is_none() {
+                    ui.horizontal_wrapped(|ui| {
+                        for (v, n) in [
+                            (Level::Easy, tr(l, "Easy", "Легко")),
+                            (Level::Normal, tr(l, "Normal", "Нормально")),
+                            (Level::Hard, tr(l, "Hard", "Сложно")),
+                            (Level::Insane, tr(l, "Insane", "Жесть")),
+                            (Level::Expert, tr(l, "Expert", "Эксперт")),
+                            (Level::Master, tr(l, "Master", "Мастер")),
+                            (Level::Beyond, tr(l, "Beyond", "За гранью")),
+                        ] {
+                            let all = self.rhythm.stars.as_ref();
+                            let stars = all.map_or(0., |s| s.2[v as usize]);
+                            if button(ui, format!("{n}  ★ {stars}"), p, v == level).clicked() {
+                                self.state.game.level = v;
+                                self.save();
+                            }
                         }
-                    }
-                });
-                let best = c.best[level as usize];
+                    });
+                }
+                let best = *c.clone().best(level);
                 let mut about = format!("{}: {}", tr(l, "Hits", "Ударов"), c.hits.len());
                 if c.bpm > 0. {
                     about += &format!("  ·  {:.0} BPM", c.bpm);
@@ -477,17 +494,22 @@ impl App {
                 if best > 0 {
                     about += &format!("  ·  {}: {best}", tr(l, "Best", "Рекорд"));
                 }
-                label(ui, about, 14., p.soft);
-                self.rivals_line(ui, p, c, t);
-            }
-            self.maps_line(ui, p, t);
-            self.club_trouble(ui, p);
-            ui.horizontal_wrapped(|ui| {
-                if let Some(c) = &chosen {
+                ui.horizontal_wrapped(|ui| {
                     if button(ui, tr(l, "Play", "Играть"), p, true).clicked() {
                         start = Some((Mode::Play, c.id));
                     }
+                    label(ui, about, 14., p.soft);
+                });
+                if c.osu.is_some() {
+                    ui.horizontal_wrapped(|ui| self.osu_line(ui, p, c));
                 }
+                self.rivals_line(ui, p, c, t);
+            }
+            let want = self.rhythm.stars.as_ref();
+            let want = want.map_or(3., |s| s.2[self.state.game.level as usize]);
+            self.maps_line(ui, p, t, want);
+            self.club_trouble(ui, p);
+            ui.horizontal_wrapped(|ui| {
                 if !busy {
                     let name = tr(l, "Tap the tempo", "Настучать темп");
                     if button(ui, name, p, false)
@@ -532,15 +554,19 @@ impl App {
                     .filter(|c| c.maker != Maker::Auto || !c.by.is_empty())
                 {
                     let sure = self.rhythm.drop == Some(c.id);
-                    let name = if sure {
-                        tr(l, "Really delete?", "Точно удалить?")
-                    } else {
-                        tr(l, "Delete", "Удалить")
+                    let kin = atlas::relatives(&all, c).map(|x| x.id);
+                    let kin: Vec<u64> = kin.chain([c.id]).collect();
+                    let name = match sure {
+                        true if kin.len() > 2 => {
+                            tr(l, "Really delete all levels?", "Точно удалить все сложности?")
+                        }
+                        true => tr(l, "Really delete?", "Точно удалить?"),
+                        false => tr(l, "Delete", "Удалить"),
                     };
                     if button(ui, name, p, false).clicked() {
                         if sure {
-                            self.rhythm.charts.retain(|x| x.id != c.id);
-                            self.drop_ghosts(c.id);
+                            self.rhythm.charts.retain(|x| !kin.contains(&x.id));
+                            kin.iter().for_each(|id| self.drop_ghosts(*id));
                             self.rhythm.chart = None;
                             self.save_charts();
                         }
@@ -763,6 +789,8 @@ impl App {
             );
             return;
         }
+        // Whoever plays has seen the choice of skins.
+        self.state.game.styled = true;
         let on = self.rhythm.charts.iter().find(|c| c.id == chart);
         let level = self.level_for(on);
         let round = on.map(|c| c.round(level));
@@ -1006,13 +1034,13 @@ impl App {
         }
         if g.stage == Stage::Over && !g.record && g.mode == Mode::Play {
             g.record = true;
-            let level = g.level as usize;
             let shared = self.rhythm.charts.iter().find(|c| c.id == g.chart);
             let shared = shared.map(|c| c.shared.clone()).unwrap_or_default();
             self.count_play(&shared);
             if let Some(c) = self.rhythm.charts.iter_mut().find(|c| c.id == g.chart) {
                 c.played += 1;
-                c.best[level] = c.best[level].max(g.round.score);
+                let best = c.best(g.level);
+                *best = g.round.score.max(*best);
             }
             self.save_charts();
             self.send_score(&g);
@@ -1310,7 +1338,7 @@ impl App {
         zone(ui, rest, "game-over", |ui| {
             label(ui, format!("{:07}", g.round.score), 30., p.text);
             let best = self.rhythm.charts.iter().find(|c| c.id == g.chart);
-            if best.is_some_and(|c| c.best[g.level as usize] == g.round.score && g.round.score > 0)
+            if best.is_some_and(|c| *c.clone().best(g.level) == g.round.score && g.round.score > 0)
             {
                 label(
                     ui,
