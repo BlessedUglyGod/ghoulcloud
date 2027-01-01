@@ -238,10 +238,32 @@ pub struct Settings {
     pub loud: u8,
     /// Tracks of SoundCloud too. Nothing is on before the listener says so.
     pub cloud: bool,
-    /// Skins for the circles, the digits, the sounds and the cursor. Empty: our own.
+    /// Skins for the circles, the digits, the sounds and the cursor. All empty: nobody chose yet.
     pub skins: [String; 4],
+    /// The first choice of a style was offered and answered.
+    pub styled: bool,
     /// Play against the best round, one's own or a friend's.
     pub ghost: bool,
+}
+/// Our own look, drawn by the app, with the kits of sounds.
+pub const GLASS: &str = "glass";
+/// The skin of those who have not chosen one.
+pub const FIRST_SKIN: &str = "nc-minimalist";
+impl Settings {
+    /// What is really on, part by part. A part that was left empty beside chosen ones is ours.
+    pub fn worn(&self) -> [String; 4] {
+        let none = self.skins.iter().all(String::is_empty);
+        let rest = if none { FIRST_SKIN } else { GLASS };
+        let mut worn = self.skins.clone();
+        for s in worn.iter_mut().filter(|s| s.is_empty()) {
+            *s = rest.into();
+        }
+        // Somebody who picked a kit of sounds before there were skins keeps hearing it.
+        if none && self.kit != Kit::Keys {
+            worn[2] = GLASS.into();
+        }
+        worn
+    }
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -253,6 +275,7 @@ impl Default for Settings {
             loud: 60,
             cloud: false,
             skins: Default::default(),
+            styled: false,
             ghost: true,
         }
     }
@@ -1360,5 +1383,14 @@ mod tests {
             knock(44_100, 0, Kit::Keys, 90),
             knock(44_100, 0, Kit::Keys, 88)
         );
+    }
+    #[test]
+    fn what_was_chosen_stays() {
+        let mut s = Settings::default();
+        assert_eq!(s.worn(), [FIRST_SKIN; 4]);
+        s.kit = Kit::Blue;
+        assert_eq!(s.worn(), [FIRST_SKIN, FIRST_SKIN, GLASS, FIRST_SKIN]);
+        s.skins[0] = "one".into();
+        assert_eq!(s.worn(), ["one", GLASS, GLASS, GLASS]);
     }
 }

@@ -34,7 +34,7 @@ for d in ('src','docs','assets','scripts','server','tools/ui-check'):
         if path.is_file() and safe(rel):files[rel]=path
 base='NullCloud_'+v
 make(out/(base+'_Source.zip'),files,'NullCloud')
-win={n:root/n for n in ('LICENSE','README.md','assets/rubik/OFL.txt','assets/rubik/README.md','docs/AUTH_ARCHITECTURE.md','CHANGELOG.md')}
+win={n:root/n for n in ('LICENSE','README.md','assets/rubik/OFL.txt','assets/rubik/README.md','assets/skins/README.md','docs/AUTH_ARCHITECTURE.md','CHANGELOG.md')}
 win['NullCloud.exe']=exe
 service=root/'service.json'
 if service.is_file():

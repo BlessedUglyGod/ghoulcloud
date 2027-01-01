@@ -805,7 +805,10 @@ fn game_skins(d: &mut Desk) {
     let all = tr(l, "Everything", "Всё");
     d.tap(d.uv_of(all, 1).center());
     d.settle();
-    assert_eq!(d.app.state.game.skins, ["one", "", "one", "one"]);
+    assert_eq!(
+        d.app.state.game.skins,
+        ["one", "nc-minimalist", "one", "one"]
+    );
     assert!(
         log(d).iter().any(|x| x == "sound of a skin"),
         "it is heard at once"
@@ -820,7 +823,24 @@ fn game_skins(d: &mut Desk) {
     d.settle();
     d.tap(d.uv_of(all, 0).center());
     d.settle();
-    assert_eq!(d.app.state.game.skins, ["", "", "", ""]);
+    assert_eq!(d.app.state.game.skins, ["glass"; 4]);
+    // The first choice: seen only until it is answered.
+    d.app.state.game.skins = Default::default();
+    for e in &mut d.app.skins.list {
+        e.id = format!("nc-{}", e.id);
+    }
+    d.wheel(4000.);
+    d.settle();
+    press(
+        d,
+        "My tracks",
+        "\u{41c}\u{43e}\u{438} \u{442}\u{440}\u{435}\u{43a}\u{438}",
+    );
+    d.tap(d.uv_of("Skin two", 0).center());
+    d.settle();
+    assert_eq!(d.app.state.game.skins, ["nc-two"; 4]);
+    press(d, "Done", "\u{413}\u{43e}\u{442}\u{43e}\u{432}\u{43e}");
+    assert!(d.app.state.game.styled && d.names_with("Skin two").is_empty());
 }
 /// Lists from another service: searched, looked at, put where they belong.
 fn moving_music(d: &mut Desk) {

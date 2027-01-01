@@ -2,6 +2,13 @@
 
 Newest first. The source is public since 0.8.0, older versions are listed for history only.
 
+## 0.30.0 · 2026-12-31 · Dressed
+- The rhythm game comes with five skins in the way of OSU: Project Minimalist is on from the start, Classic, Slate, Rainby and yr32 are one click away. Before the first game you choose one, seen and heard at once.
+- Recorded hit sounds instead of made ones, and three more sets by themselves. The switches and drums from before are still there.
+- A circle that was hit grows and fades, as in OSU.
+- The skins people play OSU with most are listed with links. A skin that was just downloaded is found by itself.
+- Whoever had chosen a skin or a kit of sounds keeps it. Authors and licences: assets/skins/README.md.
+
 ## 0.29.0 · 2026-12-31 · While you wait
 - Starting a session does not touch your music any more. While you are alone in it, your track and your own queue go on, and all buttons are yours.
 - When the first friend comes, the track that plays goes on without a break. Your next three tracks stay, and from then on the queue belongs to everybody.

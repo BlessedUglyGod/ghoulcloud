@@ -5,7 +5,8 @@ use dress::{Drawn, Dress, Look, SOUNDS};
 use egui::{pos2, vec2, Align2, Painter, Shape};
 use fingers::{Fingers, Tap};
 use ghoulcloud::ghost::{self, Ghost, Run, Shade};
-use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Kit, Level, Maker, Round, HIGH, WIDE};
+use ghoulcloud::rhythm::{self, Chart, Circle, Grade, Hit, Kit, Level, Maker, Round};
+use ghoulcloud::rhythm::{FIRST_SKIN, GLASS, HIGH, WIDE};
 
 /// Silence before the first sound, to get ready.
 const LEAD: f64 = 2200.;
@@ -27,6 +28,12 @@ struct Burst {
     at: Pos2,
     born: f64,
     grade: Grade,
+    circle: usize,
+}
+/// How many phrases begin before this circle does, for the colors of a skin.
+fn phrase(all: &[Circle], i: usize) -> usize {
+    let first = all[..=i].iter().filter(|c| c.number == 1);
+    first.count().saturating_sub(1)
 }
 /// A key and how often it was pressed.
 struct Finger {
@@ -262,6 +269,7 @@ impl App {
             Tab::Maps => return self.maps_page(ui, p),
             Tab::Skins => return self.skins_page(ui, p),
         }
+        self.first_style(ui, p);
         let mut rows: Vec<Track> = vec![];
         // Tracks of SoundCloud: the one that was just sent here, and those that have a rhythm.
         if self.cloud_game() {
@@ -548,6 +556,17 @@ impl App {
                 }
                 if self.state.game.sounds {
                     let mut tried = false;
+                    let worn = self.state.game.worn();
+                    let ours = worn[dress::SOUNDS] == GLASS;
+                    if button(ui, tr(l, "From the skin", "Из скина"), p, !ours).clicked() && ours
+                    {
+                        let circles = worn[dress::CIRCLES].clone();
+                        let none = circles == GLASS;
+                        self.state.game.skins = worn.clone();
+                        self.state.game.skins[dress::SOUNDS] =
+                            if none { FIRST_SKIN.into() } else { circles };
+                        tried = true;
+                    }
                     for (kit, name) in [
                         (Kit::Keys, tr(l, "Keyboard", "Клавиатура")),
                         (Kit::Red, tr(l, "Red switches", "Красные свитчи")),
@@ -557,7 +576,9 @@ impl App {
                         (Kit::Soft, tr(l, "Soft drum", "Мягкий бас")),
                         (Kit::Wood, tr(l, "Wood", "Дерево")),
                     ] {
-                        if button(ui, name, p, self.state.game.kit == kit).clicked() {
+                        if button(ui, name, p, ours && self.state.game.kit == kit).clicked() {
+                            self.state.game.skins = worn.clone();
+                            self.state.game.skins[dress::SOUNDS] = GLASS.into();
                             self.state.game.kit = kit;
                             tried = true;
                         }
@@ -580,7 +601,7 @@ impl App {
                     }
                     if tried {
                         self.save();
-                        self.knock(None, 0, 90);
+                        self.try_sound(ui.ctx());
                     }
                 }
             });
@@ -1046,6 +1067,7 @@ impl App {
                     g.bursts.push(Burst {
                         at,
                         born: now,
+                        circle: i,
                         grade,
                     });
                 }
@@ -1064,6 +1086,7 @@ impl App {
                 g.bursts.push(Burst {
                     at,
                     born: now,
+                    circle: i,
                     grade: Grade::Miss,
                 });
             }
@@ -1437,11 +1460,7 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
         let e = s + (e - s) * k;
         paint.line_segment([s, e], Stroke::new(3_f32, alpha(p.soft, (170. * k) as u8)));
     }
-    // Phrases before the first circle on the field, for the colors of a skin.
-    let phrases = |i: usize| {
-        let all = g.round.circles[..=i].iter();
-        all.filter(|c| c.number == 1).count().saturating_sub(1)
-    };
+
     // The next one lies on top.
     for (i, c) in seen.iter().rev() {
         if g.round.done[*i].is_some() {
@@ -1455,7 +1474,7 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
             radius,
             light: k,
             number: c.number,
-            phrase: phrases(*i),
+            phrase: phrase(&g.round.circles, *i),
         };
         let dressed = dress::circle(paint, &g.dress, &drawn, p);
         if dressed {
@@ -1504,8 +1523,18 @@ fn draw_round(ctx: &egui::Context, paint: &Painter, field: Field, g: &Game, now:
             continue;
         }
         let (c, fade) = (grade_color(b.grade, p), (1. - t).powi(2));
+        // A hit circle of a skin grows and fades, as in OSU.
+        let grown = (t * 1.75).min(1.);
+        let drawn = Drawn {
+            at: b.at,
+            radius: radius * (1. + 0.4 * grown * (2. - grown)),
+            light: 1. - grown,
+            number: g.round.circles[b.circle].number,
+            phrase: phrase(&g.round.circles, b.circle),
+        };
+        let dressed = b.grade != Grade::Miss && dress::circle(paint, &g.dress, &drawn, p);
         let shown = dress::burst(paint, &g.dress, b.at, radius, b.grade, t);
-        if shown && b.grade == Grade::Miss {
+        if shown && b.grade == Grade::Miss || dressed && (shown || b.grade == Grade::Great) {
             continue;
         }
         if b.grade == Grade::Miss {

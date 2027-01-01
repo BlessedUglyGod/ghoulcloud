@@ -1,18 +1,49 @@
 //! Skins on the disk: taking them in from OSU, reading their pictures and sounds.
 use super::*;
 use dress::{Entry, Look, PARTS};
+use ghoulcloud::rhythm::GLASS;
 use ghoulcloud::skin::{self, Ini, Zip};
 use player::Sound;
 use rodio::Source as _;
+use std::io::{Read, Seek};
 use std::path::Path;
+
+/// Skins that come with the app. Whose they are and on what terms: assets/skins/README.md.
+/// shortcut: a skin is unpacked once, so a changed file here needs a new id.
+const BUILT: [(&str, &[u8]); 8] = [
+    (
+        "nc-minimalist",
+        include_bytes!("../../assets/skins/minimalist.osk"),
+    ),
+    (
+        "nc-classic",
+        include_bytes!("../../assets/skins/classic.osk"),
+    ),
+    ("nc-slate", include_bytes!("../../assets/skins/slate.osk")),
+    ("nc-rainby", include_bytes!("../../assets/skins/rainby.osk")),
+    ("nc-yr32", include_bytes!("../../assets/skins/yr32.osk")),
+    ("nc-clear", include_bytes!("../../assets/skins/clear.osk")),
+    ("nc-drum", include_bytes!("../../assets/skins/drum.osk")),
+    ("nc-click", include_bytes!("../../assets/skins/click.osk")),
+];
+fn unpack(to: &Path) {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    for (id, bytes) in BUILT {
+        if !to.join(id).join("skin.json").is_file() {
+            if let Some((ini, parts)) = from_archive(std::io::Cursor::new(bytes)) {
+                keep(&ini, &parts, to, id);
+            }
+        }
+    }
+}
 
 fn folder(app: &App) -> PathBuf {
     app.path.with_file_name("skins")
 }
 /// Pictures and sounds of a skin by our names, wherever it lies.
 type Parts = Vec<(String, Vec<u8>)>;
-fn from_archive(path: &Path) -> Option<(Ini, Parts)> {
-    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+fn from_archive<R: Read + Seek>(file: R) -> Option<(Ini, Parts)> {
     let mut zip = Zip::open(file)?;
     let names = skin::tidy(zip.names.clone());
     let ini = names.iter().position(|n| n == "skin.ini");
@@ -58,7 +89,7 @@ fn take(from: &Path, to: &Path) -> Option<String> {
     let (mut ini, parts) = if from.is_dir() {
         from_folder(from)?
     } else {
-        from_archive(from)?
+        from_archive(std::io::BufReader::new(std::fs::File::open(from).ok()?))?
     };
     // What cannot be opened as a picture is not kept. Empty sounds are: they mean silence.
     let good = |(n, b): &(String, Vec<u8>)| !n.ends_with(".png") || stick::read(b).is_some();
@@ -71,16 +102,19 @@ fn take(from: &Path, to: &Path) -> Option<String> {
     }
     let id = ghoulcloud::oauth::pkce_challenge(&format!("{}\n{}", ini.name, ini.author));
     let id = id[..16].to_owned();
-    let (dir, new) = (to.join(&id), to.join(format!("{id}.new")));
+    keep(&ini, &parts, to, &id)?;
+    Some(id)
+}
+fn keep(ini: &Ini, parts: &Parts, to: &Path, id: &str) -> Option<()> {
+    let (dir, new) = (to.join(id), to.join(format!("{id}.new")));
     let _ = std::fs::remove_dir_all(&new);
     std::fs::create_dir_all(&new).ok()?;
-    for (name, bytes) in &parts {
+    for (name, bytes) in parts {
         std::fs::write(new.join(name), bytes).ok()?;
     }
-    std::fs::write(new.join("skin.json"), serde_json::to_vec(&ini).ok()?).ok()?;
+    std::fs::write(new.join("skin.json"), serde_json::to_vec(ini).ok()?).ok()?;
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::rename(&new, &dir).ok()?;
-    Some(id)
+    std::fs::rename(&new, &dir).ok()
 }
 fn picture(dir: &Path, name: &str) -> Option<(image::RgbaImage, f32)> {
     for (end, fine) in [("@2x", 2.), ("", 1.)] {
@@ -143,7 +177,8 @@ fn list(dir: &Path) -> Vec<(Entry, egui::ColorImage)> {
         };
         out.push((entry, preview(&path, &ini)));
     }
-    out.sort_by_key(|(e, _)| e.name.to_lowercase());
+    let place = |id: &str| BUILT.iter().position(|b| b.0 == id).unwrap_or(BUILT.len());
+    out.sort_by_key(|(e, _)| (place(&e.id), e.name.to_lowercase()));
     out
 }
 /// A file that is there and silent is silent on purpose.
@@ -177,6 +212,21 @@ pub(super) fn homes() -> Vec<PathBuf> {
     }
     homes
 }
+/// Skins that were downloaded with a browser within the last day.
+fn downloads() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("USERPROFILE") else {
+        return vec![];
+    };
+    let dir = std::fs::read_dir(PathBuf::from(home).join("Downloads"));
+    let all = dir.into_iter().flatten().flatten().map(|f| f.path());
+    let fresh = |p: &PathBuf| {
+        let day = Duration::from_secs(24 * 3600);
+        let age = p.metadata().and_then(|m| m.modified()).ok();
+        p.extension().is_some_and(|e| e.eq_ignore_ascii_case("osk"))
+            && age.is_some_and(|t| t.elapsed().map_or(true, |a| a < day))
+    };
+    all.filter(fresh).collect()
+}
 fn osu() -> Vec<PathBuf> {
     let homes = homes();
     let skins = homes
@@ -193,9 +243,11 @@ impl App {
         }
         let (dir, ctx, tx) = (folder(self), ctx.clone(), self.sender.clone());
         thread::spawn(move || {
-            let (rows, osu) = (list(&dir), osu());
+            unpack(&dir);
+            let (rows, osu, fresh) = (list(&dir), osu(), downloads());
             let _ = tx.send(Event::Then(Box::new(move |app: &mut App| {
                 app.skins.osu = osu;
+                app.skins.fresh = fresh;
                 app.skins.list = rows
                     .into_iter()
                     .map(|(mut e, img)| {
@@ -260,7 +312,8 @@ impl App {
     }
     /// Everything of one skin, read once.
     pub(super) fn look_of(&mut self, id: &str, ctx: &egui::Context) -> Option<Arc<Look>> {
-        if id.is_empty()
+        if id == GLASS
+            || id.is_empty()
             || !id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
@@ -270,6 +323,7 @@ impl App {
         if let Some(l) = self.skins.looks.get(id) {
             return Some(l.clone());
         }
+        unpack(&folder(self));
         let dir = folder(self).join(id);
         let ini = ini_of(&dir)?;
         let mut pics = HashMap::new();

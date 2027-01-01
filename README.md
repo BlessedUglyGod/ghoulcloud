@@ -17,7 +17,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Free and non-commercial, provided as is, without any warranty. You are responsible for how you use it and for following the [SoundCloud API terms](https://developers.soundcloud.com/docs/api/terms-of-use). SoundCloud can limit or withdraw API access at any time.
 - It does not download or save tracks, does not unlock previews, blocked tracks or Go+ content, and never asks for a SoundCloud password.
 
-## What it does (0.29.0)
+## What it does (0.30.0)
 - Plays your SoundCloud likes, playlists and search results inside the app, and music files from the PC.
 - Music does not end: after the last result or the last track of a list the app goes on with similar ones, also while minimized.
 - Queue, shuffle, repeat, local playlists. Broken or missing tracks are skipped with a reason.
@@ -33,7 +33,7 @@ An unofficial Windows music player that uses the SoundCloud API. Written in Rust
 - Points (pp), a level and a list of places in the rhythm game. The server plays every round again from its presses. Others see your name, and your Discord or SoundCloud only if you choose so.
 - Maps of OSU that lie on your PC are offered for the track they belong to. The list of shared rhythms can be searched and sorted. A shared map of OSU is only named there, with its author and a link: the map itself stays with its author.
 - Ghosts in the rhythm game: play against your own best round, or send it to a friend as a file.
-- Skins of OSU for the rhythm game: circles, digits, sounds and the cursor, each from a skin of its own if you like.
+- Skins for the rhythm game: five come with the app, more can be added from OSU. Circles, digits, sounds and the cursor may each come from a skin of its own.
 - A rhythm game: the app finds the beat, or you tap the tempo or the whole rhythm. Mouse buttons and any keys, four levels, three sets of hit sounds, words of the song when a file has them. With your own files, and as a beta with tracks of SoundCloud from their three dots. The beta is not approved by SoundCloud, is off until you turn it on, and may be switched off.
 - Media keys, also while minimized. Pause twice: next track.
 - Liquid glass drawn by the graphics card: it blurs what lies behind and bends it at the edges. Without OpenGL 3.1 the window is painted in a plain way.
@@ -66,7 +66,7 @@ Questions, or want to try the app without your own API access and hosting? Write
 - **Claude**, the AI assistant by Anthropic: the code, tests and documentation since version 0.5.0.
 
 ## License
-[MIT](LICENSE): use it as you like, but keep the copyright notice with the author's name. The Rubik fonts are under the [OFL](assets/rubik/OFL.txt), libraries are listed in [docs/THIRD_PARTY.txt](docs/THIRD_PARTY.txt).
+[MIT](LICENSE): use it as you like, but keep the copyright notice with the author's name. The skins in [assets/skins](assets/skins/README.md) are not under it: each keeps the licence of its author, some only for non-commercial use. The Rubik fonts are under the [OFL](assets/rubik/OFL.txt), libraries are listed in [docs/THIRD_PARTY.txt](docs/THIRD_PARTY.txt).
 
 ---
 
